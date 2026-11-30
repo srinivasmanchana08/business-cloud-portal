@@ -643,6 +643,20 @@ function allocatePayments(bills, payments) {
   return out;
 }
 
+// Purchases of the same vehicle that a sale can belong to: on/before the sale
+// date first; if there are none (sale entered with an earlier date than the
+// purchase), the purchases within a week after it.
+const vehicleCandidates = (list, sale) => {
+  const sd = dayOf(sale.entry_date);
+  const before = list
+    .filter((p) => dayOf(p.entry_date) <= sd)
+    .sort((a, b) => dayOf(b.entry_date).localeCompare(dayOf(a.entry_date)));
+  if (before.length) return before;
+  return list
+    .filter((p) => Math.abs(daysBetween(p.entry_date, sale.entry_date)) <= 7)
+    .sort((a, b) => dayOf(a.entry_date).localeCompare(dayOf(b.entry_date)));
+};
+
 function matchRents(rents, purchases) {
   const byVehicle = {};
   purchases.forEach((p) => {
@@ -1350,6 +1364,7 @@ export default function App() {
           .filter(Boolean)
           .join(" + "),
         _parts: list.length,
+        _items: list, // the original purchase entries (each with its own rate)
         _vouchers: list.map((p) => p.voucher_no),
         _rent: list.reduce((t, p) => t + (rentByPurchase[p.id] || 0), 0),
         _sales: [],
@@ -1375,11 +1390,10 @@ export default function App() {
     sales.forEach((s) => {
       let match = byVoucher[normVehicle(s.purchase_reference)];
       if (!match) {
-        const candidates = (byVehicle[normVehicle(s.vehicle_number)] || [])
-          .filter((p) => dayOf(p.entry_date) <= dayOf(s.entry_date))
-          .sort((a, b) =>
-            dayOf(b.entry_date).localeCompare(dayOf(a.entry_date)),
-          );
+        const candidates = vehicleCandidates(
+          byVehicle[normVehicle(s.vehicle_number)] || [],
+          s,
+        );
         match = candidates.find((p) => !p._sales.length) || candidates[0];
       }
       if (match) match._sales.push(s);
@@ -1392,7 +1406,13 @@ export default function App() {
 
     purchases.forEach((p) => {
       if (!p._sales.length) {
-        all.push({ key: `p-${p.id}`, status: "Pending", p, s: null });
+        all.push({
+          key: `p-${p.id}`,
+          status: "Pending",
+          p,
+          s: null,
+          sales: [],
+        });
       } else {
         const soldQty = p._sales.reduce(
           (t, x) => t + Number(x.quantity || 0),
@@ -1404,23 +1424,28 @@ export default function App() {
           mismatch.count += 1;
           mismatch.net += diff;
         }
-        p._sales.forEach((s) =>
-          all.push({
-            key: `p-${p.id}-${s.id}`,
-            status: "Sold",
-            p,
-            s,
-            single: p._sales.length === 1,
-            soldQty,
-            diff,
-            mismatch: isMismatch,
-          }),
-        );
+        all.push({
+          key: `p-${p.id}`,
+          status: "Sold",
+          p,
+          s: p._sales[0],
+          sales: p._sales,
+          single: p._sales.length === 1,
+          soldQty,
+          diff,
+          mismatch: isMismatch,
+        });
       }
     });
 
     orphans.forEach((s) =>
-      all.push({ key: `s-${s.id}`, status: "No purchase", p: null, s }),
+      all.push({
+        key: `s-${s.id}`,
+        status: "No purchase",
+        p: null,
+        s,
+        sales: [s],
+      }),
     );
 
     const q = search.trim().toLowerCase();
@@ -1431,11 +1456,15 @@ export default function App() {
       pqty: (r) => (r.p ? Number(r.p.quantity || 0) : null),
       prate: (r) => (r.p ? Number(r.p.rate || 0) : null),
       ptotal: (r) => (r.p ? Number(r.p.purchase_total || 0) : null),
-      sco: (r) => companyMap[r.s?.company_id],
+      sco: (r) => r.sales.map((x) => companyMap[x.company_id]).join(", "),
       sdate: (r) => (r.s ? dayOf(r.s.entry_date) : null),
-      sqty: (r) => (r.s ? Number(r.s.quantity || 0) : null),
+      sqty: (r) =>
+        r.s ? r.sales.reduce((t, x) => t + Number(x.quantity || 0), 0) : null,
       srate: (r) => (r.s ? Number(r.s.rate || 0) : null),
-      stotal: (r) => (r.s ? Number(r.s.gross_total || 0) : null),
+      stotal: (r) =>
+        r.s
+          ? r.sales.reduce((t, x) => t + Number(x.gross_total || 0), 0)
+          : null,
       days: (r) => (r.s ? (alloc.sales[r.s.id]?.days ?? null) : null),
       rent: (r) => (r.p ? r.rent : null),
       margin: (r) => r.margin,
@@ -1445,7 +1474,8 @@ export default function App() {
       .filter((r) => {
         const date = dayOf((r.p || r.s).entry_date);
         if (tPCompany && r.p?.company_id !== tPCompany) return false;
-        if (tSCompany && r.s?.company_id !== tSCompany) return false;
+        if (tSCompany && !r.sales.some((x) => x.company_id === tSCompany))
+          return false;
         if (tFrom && date < tFrom) return false;
         if (tTo && date > tTo) return false;
         if (tStatus && r.status !== tStatus) return false;
@@ -1473,8 +1503,8 @@ export default function App() {
           days: r.s ? (alloc.sales[r.s.id]?.days ?? null) : null,
           daysPending: r.s ? Boolean(alloc.sales[r.s.id]?.pending) : false,
           margin:
-            r.p && r.s && r.p._sales.length === 1
-              ? Number(r.s.gross_total || 0) -
+            r.p && r.s
+              ? r.sales.reduce((t, x) => t + Number(x.gross_total || 0), 0) -
                 Number(r.p.purchase_total || 0) -
                 rent
               : null,
@@ -1505,10 +1535,10 @@ export default function App() {
           totals.soldRent += r.rent;
         }
       }
-      if (r.s) {
-        totals.sQty += Number(r.s.quantity || 0);
-        totals.sTotal += Number(r.s.gross_total || 0);
-      }
+      r.sales.forEach((x) => {
+        totals.sQty += Number(x.quantity || 0);
+        totals.sTotal += Number(x.gross_total || 0);
+      });
       if (r.status === "Pending") totals.pending += 1;
     });
 
@@ -1571,6 +1601,7 @@ export default function App() {
           list.length > 1 && quantity > 0
             ? purchase_total / quantity
             : first.rate,
+        _items: list, // the original purchase entries (each with its own rate)
         _vouchers: list.map((p) => p.voucher_no),
         _rent: list.reduce((t, p) => t + (rentByPurchase[p.id] || 0), 0),
         _sales: [],
@@ -1594,11 +1625,10 @@ export default function App() {
       .forEach((s) => {
         let match = byVoucher[normVehicle(s.purchase_reference)];
         if (!match) {
-          const candidates = (byVehicle[normVehicle(s.vehicle_number)] || [])
-            .filter((p) => dayOf(p.entry_date) <= dayOf(s.entry_date))
-            .sort((a, b) =>
-              dayOf(b.entry_date).localeCompare(dayOf(a.entry_date)),
-            );
+          const candidates = vehicleCandidates(
+            byVehicle[normVehicle(s.vehicle_number)] || [],
+            s,
+          );
           match = candidates.find((p) => !p._sales.length) || candidates[0];
         }
         if (match) match._sales.push(s);

@@ -1758,3 +1758,17 @@ button:disabled {
     font-size: 28px;
   }
 }
+
+/* Vehicle Tracking: one vehicle sold to several customers = one row,
+   the sale columns show one line per sale. */
+.stack-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stack-total {
+  border-top: 1px solid var(--line, #dde3ee);
+  padding-top: 4px;
+  font-weight: 700;
+}

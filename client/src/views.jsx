@@ -102,8 +102,6 @@ export function recordView(c) {
       col("gross_total", "Total", "money"),
       col("unload_date", "Unload date", "date"),
       col("unload_quantity", "Unload qty", "qty"),
-      col("rejected_quantity", "Rejected qty", "qty"),
-      col("rejected_reason", "Rejected note"),
       col("payment_due_date", "Due date", "date"),
       c.canSeeFinance && col("pay_received", "Payment received", "date"),
       c.canSeeFinance && col("pay_days", "Days", "int"),
@@ -524,6 +522,42 @@ export function rentView(c) {
 // Vehicle tracking and vehicle details
 // =====================================================
 
+// A vehicle bought in two or more entries (e.g. different rates) is one row;
+// the purchase columns show one line per entry.
+function stackPurchases(k) {
+  const pstack = (r, line) =>
+    r.p?._items?.length > 1 ? (
+      <div className="stack-cell">
+        {r.p._items.map((x) => (
+          <div key={x.id}>{line(x)}</div>
+        ))}
+      </div>
+    ) : r.p ? (
+      line(r.p)
+    ) : (
+      "—"
+    );
+  k.pqty = { ...k.pqty, render: (r) => pstack(r, (x) => qty(x.quantity)) };
+  k.prate = { ...k.prate, render: (r) => pstack(r, (x) => money(x.rate)) };
+  k.ptotal = {
+    ...k.ptotal,
+    render: (r) =>
+      r.p?._items?.length > 1 ? (
+        <div className="stack-cell">
+          {r.p._items.map((x) => (
+            <div key={x.id}>{money(x.purchase_total)}</div>
+          ))}
+          <div className="stack-total">{money(r.p.purchase_total)}</div>
+        </div>
+      ) : r.p ? (
+        money(r.p.purchase_total)
+      ) : (
+        "—"
+      ),
+  };
+  return k;
+}
+
 function tripColumns(c) {
   const side = (key) => (r) => r[key];
   const vehicle = (r) => r.p?.vehicle_number || r.s?.vehicle_number;
@@ -531,7 +565,7 @@ function tripColumns(c) {
   const field = (key, name_) => (r) => r[key]?.[name_];
   const link = (key) => (r) => companyLink(c, r[key]?.company_id);
 
-  return {
+  return stackPurchases({
     vehicle: col("vehicle", "Vehicle", null, vehicle),
     pdate: col("pdate", "Purchase date", "date", field("p", "entry_date")),
     pco: col("pco", "Supplier", null, name("p"), link("p")),
@@ -552,7 +586,7 @@ function tripColumns(c) {
     days: col("days", "Days", "int", side("days")),
     rent: col("rent", "Rent", "money", (r) => (r.p ? r.rent : null)),
     margin: col("margin", "Margin", "money", side("margin")),
-  };
+  });
 }
 
 export function trackingView(c) {
@@ -584,6 +618,64 @@ export function trackingView(c) {
       </>
     ),
   );
+
+  // A vehicle sold to two or more customers is one row; the sale columns
+  // show one line per sale.
+  const stack = (r, line) =>
+    r.sales?.length > 1 ? (
+      <div className="stack-cell">
+        {r.sales.map((x) => (
+          <div key={x.id}>{line(x)}</div>
+        ))}
+      </div>
+    ) : r.s ? (
+      line(r.s)
+    ) : (
+      "—"
+    );
+  const total = (r, get) => sum(r.sales || [], get);
+
+  k.sdate = {
+    ...k.sdate,
+    render: (r) => stack(r, (x) => showDate(x.entry_date)),
+  };
+  k.sco = {
+    ...k.sco,
+    value: (r) =>
+      (r.sales || [])
+        .map((x) => c.companyMap[x.company_id] || "Unknown")
+        .join(", "),
+    render: (r) => stack(r, (x) => companyLink(c, x.company_id)),
+  };
+  k.sqty = {
+    ...k.sqty,
+    value: (r) => (r.s ? total(r, (x) => x.quantity) : null),
+    render: (r) => stack(r, (x) => qty(x.quantity)),
+  };
+  k.srate = {
+    ...k.srate,
+    value: (r) => (r.s ? r.s.rate : null),
+    render: (r) => stack(r, (x) => money(x.rate)),
+  };
+  k.stotal = {
+    ...k.stotal,
+    value: (r) => (r.s ? total(r, (x) => x.gross_total) : null),
+    render: (r) =>
+      r.sales?.length > 1 ? (
+        <div className="stack-cell">
+          {r.sales.map((x) => (
+            <div key={x.id}>{money(x.gross_total)}</div>
+          ))}
+          <div className="stack-total">
+            {money(total(r, (x) => x.gross_total))}
+          </div>
+        </div>
+      ) : r.s ? (
+        money(r.s.gross_total)
+      ) : (
+        "—"
+      ),
+  };
 
   return {
     columns: [
@@ -667,6 +759,7 @@ export function tripsDetailView(c) {
       k.ptotal,
       c.isOwner && k.rent,
       k.sdate,
+      k.srate,
       k.sco,
       k.stotal,
       k.udate,
