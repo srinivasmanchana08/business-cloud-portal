@@ -1772,3 +1772,16 @@ button:disabled {
   padding-top: 4px;
   font-weight: 700;
 }
+
+/* "Some quantity was rejected" tick box in the forms */
+.check-row {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.check-row input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}

@@ -360,6 +360,53 @@ export function duesView(c, side) {
 }
 
 // =====================================================
+// Rate wise: quantity bought / sold at each rate, per company
+// =====================================================
+
+export function ratesView(c, side) {
+  const selling = side === "sales";
+  const bills = selling ? c.sales : c.purchases;
+  const groups = {};
+
+  bills.forEach((bill) => {
+    const rate = Math.round(num(bill.rate) * 100) / 100;
+    const key = `${bill.company_id}|${rate}`;
+    const row = (groups[key] ||= {
+      key,
+      id: bill.company_id,
+      company: c.companyMap[bill.company_id] || "Unknown",
+      rate,
+      quantity: 0,
+    });
+    row.quantity =
+      Math.round((row.quantity + num(bill.quantity)) * 1000) / 1000;
+  });
+
+  const sort = selling ? c.rateSSort : c.ratePSort;
+  const rows = c.sortRows(
+    Object.values(groups).filter((r) => c.matches(r.company, r.rate)),
+    (r) => r[sort.key],
+    sort,
+  );
+
+  return {
+    title: selling ? "Sales (quantity sent)" : "Purchases (quantity received)",
+    columns: [
+      col("company", "Company", null, null, (r) =>
+        companyLink(c, r.id, r.company),
+      ),
+      col("rate", "Rate", "money"),
+      col("quantity", selling ? "Qty sent (qtl)" : "Qty received (qtl)", "qty"),
+    ],
+    rows,
+    rowKey: (r) => r.key,
+    sort,
+    onSort: selling ? c.sortRateS : c.sortRateP,
+    totals: [["Total quantity", sum(rows, (r) => r.quantity), "qty"]],
+  };
+}
+
+// =====================================================
 // Unload status
 // =====================================================
 
@@ -759,7 +806,6 @@ export function tripsDetailView(c) {
       k.ptotal,
       c.isOwner && k.rent,
       k.sdate,
-      k.srate,
       k.sco,
       k.stotal,
       k.udate,

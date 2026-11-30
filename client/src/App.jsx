@@ -60,6 +60,7 @@ import {
   rentView,
   trackingView,
   tripsDetailView,
+  ratesView,
   describeRecord,
 } from "./views";
 
@@ -229,6 +230,7 @@ function readView() {
       "Unloads",
       "Vehicle Tracking",
       "Vehicle Details",
+      "Rate Wise",
     ];
     if (
       folder &&
@@ -478,6 +480,7 @@ const RENT = "Vehicle Rent";
 const DUES = "Dues";
 const UNLOAD = "Unloads";
 const TRIPS = "Vehicle Details";
+const RATES = "Rate Wise";
 
 const RECORD_LABEL = {
   Companies: "Company",
@@ -707,7 +710,7 @@ export default function App() {
   const [page, setPage] = useState(() => readView().page);
 
   const dataPage =
-    page === TRACK || page === TRIPS
+    page === TRACK || page === TRIPS || page === RATES
       ? "Purchases"
       : page === RENT
         ? "Rents"
@@ -891,8 +894,12 @@ export default function App() {
 
   const [dueSort, setDueSort] = useState({ key: "amount", dir: "desc" });
   const [paySort, setPaySort] = useState({ key: "amount", dir: "desc" });
+  const [rateP, setRateP] = useState({ key: "company", dir: "asc" });
+  const [rateS, setRateS] = useState({ key: "company", dir: "asc" });
   const sortDue = (k, d) => setDueSort((c) => nextSort(c, k, d));
   const sortPay = (k, d) => setPaySort((c) => nextSort(c, k, d));
+  const sortRateP = (k, d) => setRateP((c) => nextSort(c, k, d));
+  const sortRateS = (k, d) => setRateS((c) => nextSort(c, k, d));
 
   const [uCompany, setUCompany] = useState("");
   const [uStatus, setUStatus] = useState("");
@@ -1127,7 +1134,7 @@ export default function App() {
       dispatch(fetchStats({ api, force, business: biz }));
       dispatch(fetchList({ api, page: "Companies", force }));
 
-      if (page === TRACK || page === TRIPS) {
+      if (page === TRACK || page === TRIPS || page === RATES) {
         allowedLists(["Purchases", "Sales", "Payments", "Rents"]).forEach((p) =>
           dispatch(fetchList({ api, page: p, force, business: biz })),
         );
@@ -1462,9 +1469,7 @@ export default function App() {
         r.s ? r.sales.reduce((t, x) => t + Number(x.quantity || 0), 0) : null,
       srate: (r) => (r.s ? Number(r.s.rate || 0) : null),
       stotal: (r) =>
-        r.s
-          ? r.sales.reduce((t, x) => t + Number(x.gross_total || 0), 0)
-          : null,
+        r.s ? r.sales.reduce((t, x) => t + Number(x.gross_total || 0), 0) : null,
       days: (r) => (r.s ? (alloc.sales[r.s.id]?.days ?? null) : null),
       rent: (r) => (r.p ? r.rent : null),
       margin: (r) => r.margin,
@@ -1626,9 +1631,9 @@ export default function App() {
         let match = byVoucher[normVehicle(s.purchase_reference)];
         if (!match) {
           const candidates = vehicleCandidates(
-            byVehicle[normVehicle(s.vehicle_number)] || [],
-            s,
-          );
+          byVehicle[normVehicle(s.vehicle_number)] || [],
+          s,
+        );
           match = candidates.find((p) => !p._sales.length) || candidates[0];
         }
         if (match) match._sales.push(s);
@@ -2032,7 +2037,7 @@ export default function App() {
     (isOwner || !OWNER_ONLY_PAGES.includes(name)) &&
     !(isViewer && VIEWER_HIDDEN_PAGES.includes(name));
 
-  const tabs = [LEDGER, DUES, UNLOAD, TRACK, TRIPS].filter(
+  const tabs = [LEDGER, DUES, UNLOAD, TRACK, TRIPS, RATES].filter(
     (t) => canSeeFinance || ![LEDGER, DUES].includes(t),
   );
 
@@ -2086,6 +2091,10 @@ export default function App() {
     sortDue,
     paySort,
     sortPay,
+    ratePSort: rateP,
+    rateSSort: rateS,
+    sortRateP,
+    sortRateS,
     uSort,
     sortU,
     uCompany: [uCompany, setUCompany],
@@ -2189,6 +2198,20 @@ export default function App() {
             {["receive", "pay"].map((side) => (
               <div className="dues-panel" key={side}>
                 {table(duesView(ctx, side), null, summaryFirstLoad)}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (page === RATES) {
+      return (
+        <div className="dues-page">
+          <div className="dues-grid">
+            {["purchases", "sales"].map((side) => (
+              <div className="dues-panel" key={side}>
+                {table(ratesView(ctx, side), null, summaryFirstLoad)}
               </div>
             ))}
           </div>

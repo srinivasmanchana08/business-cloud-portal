@@ -366,6 +366,14 @@ export function RecordModal({
     ),
   );
 
+  // Sales: rejected quantity stays 0 unless this box is ticked
+  const [rejectedOn, setRejectedOn] = useState(
+    Number(record?.rejected_quantity) > 0,
+  );
+  const isRejectField = (name) =>
+    page === "Sales" &&
+    (name === "rejected_quantity" || name === "rejected_reason");
+
   const change = (name, value) =>
     setForm((old) => {
       const next = { ...old, [name]: value };
@@ -373,19 +381,6 @@ export function RecordModal({
       if (totalField && (name === "quantity" || name === "rate")) {
         const total = Number(next.quantity || 0) * Number(next.rate || 0);
         next[totalField[0]] = Math.round(total * 100) / 100;
-      }
-      // Sales: rejected = sold qty - unloaded qty (can still be typed over)
-      if (
-        page === "Sales" &&
-        (name === "quantity" || name === "unload_quantity") &&
-        String(next.unload_quantity) !== ""
-      ) {
-        const rejected =
-          Number(next.quantity || 0) - Number(next.unload_quantity);
-        next.rejected_quantity = Math.max(
-          0,
-          Math.round(rejected * 1000) / 1000,
-        );
       }
       return next;
     });
@@ -403,6 +398,10 @@ export function RecordModal({
         return [name, type === "number" && !extra.optional ? 0 : null];
       }),
     );
+    if (page === "Sales" && !rejectedOn) {
+      body.rejected_quantity = 0;
+      body.rejected_reason = null;
+    }
     onSave(body);
   };
 
@@ -417,40 +416,64 @@ export function RecordModal({
     <Modal title={title} onClose={onClose}>
       <form onSubmit={submit}>
         <div className="form-grid">
-          {fields.map(([name, label, type, extra = {}]) => (
-            <label key={name} className={extra.wide ? "wide" : ""}>
-              {label}
-              {type === "select" || type === "company" ? (
-                <select
-                  value={form[name]}
-                  required={extra.required}
-                  onChange={(e) => change(name, e.target.value)}
-                >
-                  {type === "company" && <option value="">Select…</option>}
-                  {type === "company"
-                    ? choices.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))
-                    : extra.options.map((o) => (
-                        <option key={o} value={o}>
-                          {o}
-                        </option>
-                      ))}
-                </select>
-              ) : (
-                <input
-                  type={type}
-                  value={form[name]}
-                  required={extra.required}
-                  step={type === "number" ? "any" : undefined}
-                  min={type === "number" ? (extra.min ?? 0) : undefined}
-                  onChange={(e) => change(name, e.target.value)}
-                />
-              )}
+          {fields.map(([name, label, type, extra = {}]) => {
+            if (isRejectField(name) && !rejectedOn) {
+              return name === "rejected_quantity" ? (
+                <label key="rejected_on" className="wide check-row">
+                  <input
+                    type="checkbox"
+                    checked={rejectedOn}
+                    onChange={(e) => setRejectedOn(e.target.checked)}
+                  />
+                  Some quantity was rejected
+                </label>
+              ) : null;
+            }
+            return (
+              <label key={name} className={extra.wide ? "wide" : ""}>
+                {label}
+                {type === "select" || type === "company" ? (
+                  <select
+                    value={form[name]}
+                    required={extra.required}
+                    onChange={(e) => change(name, e.target.value)}
+                  >
+                    {type === "company" && <option value="">Select…</option>}
+                    {type === "company"
+                      ? choices.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))
+                      : extra.options.map((o) => (
+                          <option key={o} value={o}>
+                            {o}
+                          </option>
+                        ))}
+                  </select>
+                ) : (
+                  <input
+                    type={type}
+                    value={form[name]}
+                    required={extra.required}
+                    step={type === "number" ? "any" : undefined}
+                    min={type === "number" ? (extra.min ?? 0) : undefined}
+                    onChange={(e) => change(name, e.target.value)}
+                  />
+                )}
+              </label>
+            );
+          })}
+          {rejectedOn && (
+            <label className="wide check-row">
+              <input
+                type="checkbox"
+                checked={rejectedOn}
+                onChange={(e) => setRejectedOn(e.target.checked)}
+              />
+              Some quantity was rejected (untick to reset to 0)
             </label>
-          ))}
+          )}
         </div>
 
         {error && <div className="error">{error}</div>}
@@ -476,16 +499,14 @@ export function UnloadModal({ sale, today, busy, error, onSave, onClose }) {
     Number(sale.unload_quantity) || sale.quantity || "",
   );
   const [reason, setReason] = useState(sale.rejected_reason || "");
-
-  // whatever the customer did not accept is the rejected quantity
-  const rejected =
-    quantity === ""
-      ? 0
-      : Math.max(
-          0,
-          Math.round((Number(sale.quantity || 0) - Number(quantity)) * 1000) /
-            1000,
-        );
+  // default is 0; tick the box only when the customer rejected some quantity
+  const [rejectedOn, setRejectedOn] = useState(
+    Number(sale.rejected_quantity) > 0,
+  );
+  const [rejectedQty, setRejectedQty] = useState(
+    Number(sale.rejected_quantity) > 0 ? sale.rejected_quantity : "",
+  );
+  const rejected = rejectedOn ? Number(rejectedQty || 0) : 0;
 
   return (
     <Modal
@@ -524,11 +545,27 @@ export function UnloadModal({ sale, today, busy, error, onSave, onClose }) {
               onChange={(e) => setQuantity(e.target.value)}
             />
           </label>
-          <label>
-            Rejected quantity (qtl)
-            <input type="number" value={rejected} readOnly />
+          <label className="wide check-row">
+            <input
+              type="checkbox"
+              checked={rejectedOn}
+              onChange={(e) => setRejectedOn(e.target.checked)}
+            />
+            Some quantity was rejected
           </label>
-          {rejected > 0 && (
+          {rejectedOn && (
+            <label>
+              Rejected quantity (qtl)
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={rejectedQty}
+                onChange={(e) => setRejectedQty(e.target.value)}
+              />
+            </label>
+          )}
+          {rejectedOn && (
             <label className="wide">
               Rejected reason / resold to
               <input
