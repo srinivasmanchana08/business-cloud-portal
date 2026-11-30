@@ -14,8 +14,7 @@ import {
 import { fetchStats } from "./store/dataSlice";
 
 // =====================================================
-// Dashboard: KPI cards, area / bar / donut charts (plain SVG, no chart library)
-// Reads the data the app already caches in Redux.
+// Constants
 // =====================================================
 
 const BUSINESSES = ["DDGS", "Maize and Turmeric"];
@@ -51,7 +50,10 @@ const qtyFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
 const money = (v) => inr2.format(Number(v || 0));
 const qty = (v) => qtyFmt.format(Number(v || 0));
 
-// ₹1.2L, ₹3.4Cr ... for chart axes and small pills
+// =====================================================
+// Utility Functions
+// =====================================================
+
 function compact(v) {
   const n = Math.abs(Number(v || 0));
   const s = v < 0 ? "-" : "";
@@ -67,6 +69,28 @@ const compactQty = (v) =>
     : String(Math.round(v));
 
 const dayOf = (v) => String(v || "").slice(0, 10);
+
+// All companies (largest first) plus coloured donut slices: top 3 + "Others"
+function ranking(totals, companyMap) {
+  const all = Object.entries(totals)
+    .map(([id, value]) => ({
+      id,
+      name: companyMap[id] || "Unknown",
+      value,
+    }))
+    .sort((a, b) => b.value - a.value);
+
+  const total = all.reduce((t, c) => t + c.value, 0);
+  const slices = all.slice(0, 3);
+  const rest = all.slice(3).reduce((t, c) => t + c.value, 0);
+  if (rest > 0) slices.push({ id: "others", name: "Others", value: rest });
+
+  return {
+    all,
+    total,
+    items: slices.map((it, i) => ({ ...it, color: PALETTE[i] })),
+  };
+}
 
 function monthKeys(n) {
   const now = new Date();
@@ -102,37 +126,18 @@ function smoothPath(pts) {
     .join(" ");
 }
 
-// top 3 companies + "Others", for the donut charts
-function breakdown(map, companyMap) {
-  const all = Object.entries(map)
-    .map(([id, value]) => ({ name: companyMap[id] || "Unknown", value }))
-    .filter((x) => x.value > 0)
-    .sort((a, b) => b.value - a.value);
-
-  const total = all.reduce((t, x) => t + x.value, 0);
-  const items = all.slice(0, 3).map((x) => ({ ...x }));
-  const rest = all.slice(3).reduce((t, x) => t + x.value, 0);
-  if (rest > 0) items.push({ name: "Others", value: rest });
-  items.forEach((it, i) => {
-    it.color = PALETTE[i];
-  });
-
-  return { items, total, all };
-}
-
 // =====================================================
-// Small chart components
+// Chart Components
 // =====================================================
 
 function AreaChart({ id, labels, values, color }) {
   const [hover, setHover] = useState(null);
-
-  const W = 440;
-  const H = 220;
-  const L = 46;
-  const R = 12;
-  const T = 14;
-  const B = 28;
+  const W = 440,
+    H = 220,
+    L = 46,
+    R = 12,
+    T = 14,
+    B = 28;
 
   const top = niceCeil(Math.max(...values, 1));
   const x = (i) =>
@@ -158,8 +163,8 @@ function AreaChart({ id, labels, values, color }) {
     setHover(best);
   }
 
-  const tw = 128;
-  const th = 44;
+  const tw = 128,
+    th = 44;
 
   return (
     <svg
@@ -281,13 +286,12 @@ function AreaChart({ id, labels, values, color }) {
 }
 
 function BarChart({ id, labels, values }) {
-  const W = 360;
-  const H = 220;
-  const L = 38;
-  const R = 8;
-  const T = 12;
-  const B = 28;
-
+  const W = 360,
+    H = 220,
+    L = 38,
+    R = 8,
+    T = 12,
+    B = 28;
   const top = niceCeil(Math.max(...values, 1));
   const slot = (W - L - R) / values.length;
   const bw = Math.min(slot * 0.62, 26);
@@ -338,9 +342,8 @@ function BarChart({ id, labels, values }) {
               height={h}
               rx="5"
               fill={`url(#${id}-g)`}
-            >
-              <title>{`${labels[i]}: ${qty(v)} qtl`}</title>
-            </rect>
+            />
+            <title>{`${labels[i]}: ${qty(v)} qtl`}</title>
             {(i % step === 0 || i === labels.length - 1) && (
               <text
                 x={bx + bw / 2}
@@ -363,7 +366,6 @@ function Donut({ items, total, caption }) {
   const r = 68;
   const c = 2 * Math.PI * r;
   let acc = 0;
-
   return (
     <svg viewBox="0 0 200 200" className="dash-donut">
       <circle
@@ -374,13 +376,14 @@ function Donut({ items, total, caption }) {
         stroke="#eef3f8"
         strokeWidth="26"
       />
-
       {items.map((it) => {
         const len = total > 0 ? (it.value / total) * c : 0;
         const draw = Math.max(len - 2, 0);
-        const seg = (
+        const offset = acc;
+        acc += len;
+        return (
           <circle
-            key={it.name}
+            key={it.id}
             cx="100"
             cy="100"
             r={r}
@@ -388,12 +391,10 @@ function Donut({ items, total, caption }) {
             stroke={it.color}
             strokeWidth="26"
             strokeDasharray={`${draw} ${c - draw}`}
-            strokeDashoffset={-acc}
+            strokeDashoffset={-offset}
             transform="rotate(-90 100 100)"
           />
         );
-        acc += len;
-        return seg;
       })}
 
       <text
@@ -414,7 +415,7 @@ function Donut({ items, total, caption }) {
 }
 
 // =====================================================
-// Layout pieces
+// Layout Components
 // =====================================================
 
 function Delta({ value, invert = false }) {
@@ -480,7 +481,7 @@ function Legend({ items, total, format = compact }) {
   return (
     <ul className="dash-legend">
       {items.map((it) => (
-        <li key={it.name}>
+        <li key={it.id}>
           <i style={{ background: it.color }} />
           <div>
             <b>
@@ -496,27 +497,38 @@ function Legend({ items, total, format = compact }) {
 }
 
 // =====================================================
-// MAIN
+// MAIN Dashboard Component
 // =====================================================
 
 export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
   const dispatch = useDispatch();
   const data = useSelector((s) => s.data);
 
-  const [sel, setSel] = useState(""); // "" = all businesses
+  const [sel, setSel] = useState("");
   const [months, setMonths] = useState(12);
   const [duesTab, setDuesTab] = useState("receive");
 
-  // exact all-time totals come from the server, per selected business
+  // Fetch stats when business selection changes
   useEffect(() => {
     dispatch(fetchStats({ api, business: sel }));
   }, [sel, api, dispatch]);
 
+  // Optimized: only recompute when data actually changes
   const holder = sel === data.business ? data : data.cache[sel];
   const stats = holder?.stats;
 
+  // =====================================================
+  // View Computation - OPTIMIZED
+  // =====================================================
+
   const view = useMemo(() => {
     const names = sel ? [sel] : BUSINESSES;
+
+    // Pre-compute month keys once
+    const keys = monthKeys(months);
+    const at = Object.fromEntries(keys.map((k, i) => [k.key, i]));
+
+    // Get data items per business
     const items = (page) =>
       names.flatMap((n) => {
         const h = n === data.business ? data : data.cache[n];
@@ -527,9 +539,7 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
     const sales = items("Sales");
     const payments = items("Payments");
 
-    const keys = monthKeys(months);
-    const at = Object.fromEntries(keys.map((k, i) => [k.key, i]));
-
+    // Initialize accumulators
     const salesTotal = keys.map(() => 0);
     const purchaseTotal = keys.map(() => 0);
     const qtySold = keys.map(() => 0);
@@ -537,6 +547,7 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
     const bySale = {};
     const byPurchase = {};
 
+    // Sales aggregation
     sales.forEach((r) => {
       const i = at[dayOf(r.entry_date).slice(0, 7)];
       if (i === undefined) return;
@@ -546,6 +557,7 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
       bySale[r.company_id] = (bySale[r.company_id] || 0) + t;
     });
 
+    // Purchases aggregation
     purchases.forEach((r) => {
       const i = at[dayOf(r.entry_date).slice(0, 7)];
       if (i === undefined) return;
@@ -555,16 +567,16 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
       byPurchase[r.company_id] = (byPurchase[r.company_id] || 0) + t;
     });
 
-    // outstanding balance per company (all records, not only the range)
+    // Outstanding balance per company
     const co = {};
     const row = (id) =>
       (co[id] = co[id] || { sales: 0, received: 0, purchases: 0, paid: 0 });
-    sales.forEach((r) => {
-      row(r.company_id).sales += Number(r.gross_total || 0);
-    });
-    purchases.forEach((r) => {
-      row(r.company_id).purchases += Number(r.purchase_total || 0);
-    });
+    sales.forEach(
+      (r) => (row(r.company_id).sales += Number(r.gross_total || 0)),
+    );
+    purchases.forEach(
+      (r) => (row(r.company_id).purchases += Number(r.purchase_total || 0)),
+    );
     payments.forEach((r) => {
       const c = row(r.company_id);
       if (r.direction === "received") c.received += Number(r.amount || 0);
@@ -572,20 +584,20 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
     });
 
     const nets = Object.entries(co).map(([id, c]) => ({
+      id,
       name: companyMap[id] || "Unknown",
       net: c.sales - c.received - (c.purchases - c.paid),
     }));
     const toReceive = nets
       .filter((c) => c.net > 0.5)
-      .map((c) => ({ name: c.name, amount: c.net }))
+      .map((c) => ({ id: c.id, name: c.name, amount: c.net }))
       .sort((a, b) => b.amount - a.amount);
     const toPay = nets
       .filter((c) => c.net < -0.5)
-      .map((c) => ({ name: c.name, amount: -c.net }))
+      .map((c) => ({ id: c.id, name: c.name, amount: -c.net }))
       .sort((a, b) => b.amount - a.amount);
 
     const pending = sales.filter((r) => Number(r.unload_quantity || 0) <= 0);
-
     const last = keys.length - 1;
 
     return {
@@ -594,8 +606,8 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
       purchaseTotal,
       qtySold,
       qtyBought,
-      sellers: breakdown(bySale, companyMap),
-      suppliers: breakdown(byPurchase, companyMap),
+      sellers: ranking(bySale, companyMap),
+      suppliers: ranking(byPurchase, companyMap),
       toReceive,
       toPay,
       pendingCount: pending.length,
@@ -608,7 +620,7 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
       boughtInRange: qtyBought.reduce((t, v) => t + v, 0),
       hasAny: sales.length + purchases.length > 0,
     };
-  }, [data, sel, months, companyMap]);
+  }, [data, sel, months, companyMap]); // Dependencies: data changes, business sel changes, months changes
 
   const labels = view.keys.map((k) => k.label);
   const salesDelta = pctChange(view.curSales, view.prevSales);
@@ -616,9 +628,12 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
 
   const dueList = duesTab === "receive" ? view.toReceive : view.toPay;
 
+  // =====================================================
+  // RENDER
+  // =====================================================
+
   return (
     <div className="dash">
-      {/* HEADER */}
       <div className="dash-head">
         <div>
           <span className="dash-eyebrow">
@@ -677,7 +692,6 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
       </div>
 
       <div className="dash-grid">
-        {/* LEFT: KPIs + charts */}
         <div className="dash-main">
           <div className="dash-kpis">
             <Kpi
@@ -747,10 +761,7 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
           </div>
 
           <div className="dash-pair">
-            <Card
-              title="Sales overview"
-              onOpen={canSeeFinance ? () => onOpen("Ledger", sel) : undefined}
-            >
+            <Card title="Sales overview">
               <AreaChart
                 id="sales"
                 labels={labels}
@@ -759,10 +770,7 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
               />
             </Card>
 
-            <Card
-              title="Purchase overview"
-              onOpen={() => onOpen("Vehicle Tracking", sel)}
-            >
+            <Card title="Purchase overview">
               <AreaChart
                 id="purch"
                 labels={labels}
@@ -811,7 +819,6 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
           </div>
         </div>
 
-        {/* RIGHT: bars + ranked lists */}
         <div className="dash-side">
           <Card title="Quantity sold (qtl)">
             <BarChart id="qty" labels={labels} values={view.qtySold} />
@@ -821,7 +828,7 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
             {view.sellers.all.length ? (
               <ul className="dash-list">
                 {view.sellers.all.slice(0, 4).map((c) => (
-                  <li key={c.name}>
+                  <li key={c.id}>
                     <div>
                       <b>{c.name}</b>
                       <small>
@@ -860,7 +867,7 @@ export default function Dashboard({ api, canSeeFinance, companyMap, onOpen }) {
               {dueList.length ? (
                 <ul className="dash-list">
                   {dueList.slice(0, 4).map((c) => (
-                    <li key={c.name}>
+                    <li key={c.id}>
                       <div>
                         <b>{c.name}</b>
                         <small>

@@ -4,9 +4,6 @@ import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 // CONSTANTS
 // =====================================================
 
-// Cached data younger than this is shown without re-fetching.
-const STALE_MS = 60 * 1000;
-
 export const LIST_PAGES = [
   "Companies",
   "Purchases",
@@ -17,9 +14,12 @@ export const LIST_PAGES = [
 ];
 export const FILTER_PAGES = ["Purchases", "Sales", "Payments", "Orders"];
 
-// Everything except Companies is kept separately per business
-// (the sidebar folders DDGS / Maize and Turmeric). "" = all businesses.
-const isScoped = (page) => page !== "Companies";
+// Cached data younger than this is shown without re-fetching.
+const STALE_MS = 60 * 1000;
+
+// =====================================================
+// HELPER FUNCTIONS
+// =====================================================
 
 const withBusiness = (path, business) =>
   business ? `${path}?business=${encodeURIComponent(business)}` : path;
@@ -36,11 +36,13 @@ const blankList = () => ({
   loaded: false,
   loading: false,
   fetchedAt: 0,
-  backup: null, // used to roll back an optimistic delete
+  removed: {}, // rows being deleted, kept until the server answers
 });
 
 // Data that belongs to ONE business. The selected business lives at the top
 // level of the state; the others wait in state.cache so switching is instant.
+const isScoped = (page) => page !== "Companies";
+
 const blankScoped = () => ({
   stats: null,
   statsAt: 0,
@@ -63,7 +65,6 @@ const makeInitialState = () => ({
 });
 
 // Where the data for (page, business) is stored.
-// Companies are shared, so they always live at the top level.
 const holder = (state, page, business) => {
   const b = business || "";
   if (page && !isScoped(page)) return state;
@@ -82,8 +83,6 @@ const peek = (data, page, business) => {
 
 // =====================================================
 // THUNKS
-// `api` is the authenticated fetch helper from App.jsx.
-// `force: true` skips the freshness check.
 // =====================================================
 
 // One request right after sign-in: companies, every list of every business
@@ -123,7 +122,6 @@ export const fetchList = createAsyncThunk(
   {
     condition: ({ page, force, business } = {}, { getState }) => {
       if (!LIST_PAGES.includes(page)) return false;
-
       const list = peek(getState().data, page, business).lists[page];
       if (!list) return false;
       if (!force && list.loading) return false;
@@ -151,7 +149,6 @@ export const saveRecord = createAsyncThunk(
     const jobs = [dispatch(fetchList({ api, page, business, force: true }))];
     if (page !== "Companies" && page !== "Rents" && page !== "Orders") {
       jobs.push(dispatch(fetchStats({ api, business, force: true })));
-      // the combined dashboard ("") also changes when a business changes
       if (business)
         jobs.push(dispatch(fetchStats({ api, business: "", force: true })));
     }
@@ -313,23 +310,29 @@ const dataSlice = createSlice({
       })
 
       // ---- optimistic delete: row disappears instantly, restored on failure
+      // (each row is remembered separately, so several deletes can overlap)
       .addCase(deleteRecord.pending, (state, action) => {
         const { page, id, business } = action.meta.arg;
         const list = holder(state, page, business).lists[page];
-        if (!list.backup) list.backup = list.items;
-        list.items = list.items.filter(
-          (item) => String(item.id) !== String(id),
+        const index = list.items.findIndex(
+          (item) => String(item.id) === String(id),
         );
+        if (index === -1) return;
+        list.removed[id] = { item: list.items[index], index };
+        list.items.splice(index, 1);
       })
       .addCase(deleteRecord.fulfilled, (state, action) => {
-        const { page, business } = action.meta.arg;
-        holder(state, page, business).lists[page].backup = null;
+        const { page, id, business } = action.meta.arg;
+        delete holder(state, page, business).lists[page].removed[id];
       })
       .addCase(deleteRecord.rejected, (state, action) => {
-        const { page, business } = action.meta.arg;
+        const { page, id, business } = action.meta.arg;
         const list = holder(state, page, business).lists[page];
-        if (list.backup) list.items = list.backup;
-        list.backup = null;
+        const gone = list.removed[id];
+        if (gone && !list.items.some((item) => String(item.id) === String(id))) {
+          list.items.splice(gone.index, 0, gone.item);
+        }
+        delete list.removed[id];
         state.error = action.error.message || "Could not delete the record.";
       });
   },
@@ -337,5 +340,4 @@ const dataSlice = createSlice({
 
 export const { setFilter, clearFilters, setBusiness, clearError, clearData } =
   dataSlice.actions;
-
 export default dataSlice.reducer;

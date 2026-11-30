@@ -1,0 +1,590 @@
+import React, { useState } from "react";
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  FileSpreadsheet,
+  FileText,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
+
+// =====================================================
+// Formatting
+// =====================================================
+
+const inr = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 2,
+});
+const qtyFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
+
+export const money = (v) => inr.format(Number(v || 0));
+export const qty = (v) => qtyFmt.format(Number(v || 0));
+
+export const showDate = (v) => {
+  const [y, m, d] = String(v || "")
+    .slice(0, 10)
+    .split("-")
+    .map(Number);
+  if (!y) return "—";
+  return new Date(y, m - 1, d).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+export function formatValue(value, kind) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (kind === "money") return money(value);
+  if (kind === "qty") return qty(value);
+  if (kind === "date") return showDate(value);
+  return value;
+}
+
+const isNumber = (kind) => ["money", "qty", "int"].includes(kind);
+
+// =====================================================
+// Filters (one description -> one control)
+// =====================================================
+
+// filter = { label, type: "select" | "date" | "check", value, set, options }
+export function Filters({ filters, onClear }) {
+  if (!filters?.length) return null;
+  const active = filters.some((f) => f.value);
+
+  return (
+    <div className="filter-bar">
+      {filters.map((f) => (
+        <label
+          key={f.label}
+          className={f.type === "check" ? "check-filter" : ""}
+        >
+          {f.type === "check" ? (
+            <span
+              title={f.label}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                cursor: "pointer",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={f.value}
+                onChange={(e) => f.set(e.target.checked)}
+                style={{ marginRight: "5px" }}
+              />
+              <AlertTriangle
+                size={16}
+                color={f.value ? "#d98a00" : "#8296aa"}
+              />
+            </span>
+          ) : (
+            <>
+              {f.label}
+              {f.type === "select" ? (
+                <select value={f.value} onChange={(e) => f.set(e.target.value)}>
+                  <option value="">All</option>
+                  {f.options.map(([value, text]) => (
+                    <option key={value} value={value}>
+                      {text}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="date"
+                  value={f.value}
+                  onChange={(e) => f.set(e.target.value)}
+                />
+              )}
+            </>
+          )}
+        </label>
+      ))}
+      {active && (
+        <button
+          type="button"
+          className="secondary clear-filters"
+          onClick={onClear}
+        >
+          <X size={13} /> Clear
+        </button>
+      )}
+    </div>
+  );
+}
+
+// =====================================================
+// Table panel
+// =====================================================
+
+function SortHead({ column, sort, onSort }) {
+  const active = sort?.key === column.key;
+  const Icon = !active ? ArrowUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
+
+  return (
+    <th className={isNumber(column.kind) ? "num" : ""}>
+      <button
+        type="button"
+        className={`sort-btn ${active ? "active" : ""}`}
+        onClick={() =>
+          onSort(column.key, isNumber(column.kind) ? "desc" : "asc")
+        }
+      >
+        {column.label}
+        <Icon size={11} className={active ? "" : "sort-idle"} />
+      </button>
+    </th>
+  );
+}
+
+/**
+ * view = {
+ *   title, columns: [{ key, label, kind, value(row), render?(row) }],
+ *   rows, sort, onSort, filters, onClear,
+ *   totals: [[label, number, kind]],
+ *   rowKey?(row), actions?(row)
+ * }
+ */
+export function TablePanel({ view, loading, onExport, exporting, tools }) {
+  const { title, columns, rows, totals = [], actions } = view;
+
+  return (
+    <div className="panel fill">
+      <div className="table-toolbar">
+        <div>
+          <h3>{title}</h3>
+          <p className="muted">
+            {loading ? "Loading…" : `${rows.length} records`}
+          </p>
+        </div>
+
+        <Filters filters={view.filters} onClear={view.onClear} />
+
+        <div className="export-actions">
+          {tools}
+          <button
+            type="button"
+            className="secondary"
+            disabled={exporting || !rows.length}
+            onClick={() => onExport("excel")}
+          >
+            <FileSpreadsheet size={15} />
+            <span className="add-text">Excel</span>
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={exporting || !rows.length}
+            onClick={() => onExport("pdf")}
+          >
+            <FileText size={15} />
+            <span className="add-text">PDF</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="table-wrap">
+        <table className="summary-table">
+          <thead>
+            <tr>
+              {columns.map((c) => (
+                <SortHead
+                  key={c.key}
+                  column={c}
+                  sort={view.sort}
+                  onSort={view.onSort}
+                />
+              ))}
+              {actions && <th>Actions</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={view.rowKey ? view.rowKey(row) : row.id}>
+                {columns.map((c) => (
+                  <td key={c.key} className={isNumber(c.kind) ? "num" : ""}>
+                    {c.render
+                      ? c.render(row)
+                      : formatValue(c.value(row), c.kind)}
+                  </td>
+                ))}
+                {actions && <td>{actions(row)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        {!rows.length && !loading && (
+          <p className="muted pad">No records found.</p>
+        )}
+      </div>
+
+      {totals.length > 0 && (
+        <div className="totals-bar one-line">
+          <span className="totals-label">Totals</span>
+          <div className="totals-items">
+            {totals.map(([label, value, kind]) => (
+              <div key={label}>
+                <span>{label}</span>
+                <b>{formatValue(value, kind)}</b>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// =====================================================
+// Pop-up windows
+// =====================================================
+
+export function Modal({ title, onClose, children }) {
+  return (
+    <div className="modal-backdrop">
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onClose}
+            aria-label="Close"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const TYPES = ["Customer", "Supplier", "Both"];
+
+// [name, label, type, extra]
+const FIELDS = {
+  Companies: [
+    ["name", "Company name", "text", { required: true }],
+    ["company_type", "Type", "select", { options: TYPES, initial: "Both" }],
+    ["credit_days", "Credit days", "number"],
+    ["phone", "Phone", "text"],
+    ["email", "Email", "email"],
+    ["address", "Address", "text", { wide: true }],
+    ["notes", "Notes", "text", { wide: true }],
+  ],
+  Purchases: [
+    ["entry_date", "Date", "date", { required: true, today: true }],
+    ["company_id", "Supplier", "company", { required: true }],
+    ["voucher_no", "Voucher no.", "text"],
+    ["vehicle_number", "Vehicle number", "text"],
+    ["particulars", "Particulars", "text"],
+    ["quantity", "Quantity (qtl)", "number"],
+    ["rate", "Rate", "number"],
+    ["purchase_total", "Total", "number", { total: true }],
+    ["notes", "Notes", "text", { wide: true }],
+  ],
+  Sales: [
+    ["entry_date", "Date", "date", { required: true, today: true }],
+    ["company_id", "Customer", "company", { required: true }],
+    ["voucher_no", "Voucher no.", "text"],
+    ["vehicle_number", "Vehicle number", "text"],
+    ["quantity", "Quantity (qtl)", "number"],
+    ["rate", "Rate", "number"],
+    ["gross_total", "Total", "number", { total: true }],
+    ["purchase_reference", "Purchase voucher no.", "text"],
+    ["unload_date", "Unload date", "date"],
+    ["unload_quantity", "Unload quantity (qtl)", "number"],
+    ["rejected_quantity", "Rejected quantity (qtl)", "number"],
+    ["rejected_reason", "Rejected reason / resold to", "text", { wide: true }],
+    ["payment_due_date", "Payment due date", "date"],
+    ["notes", "Notes", "text", { wide: true }],
+  ],
+  Payments: [
+    ["payment_date", "Date", "date", { required: true, today: true }],
+    ["company_id", "Company", "company", { required: true }],
+    [
+      "direction",
+      "Direction",
+      "select",
+      { options: ["received", "paid"], initial: "received" },
+    ],
+    ["amount", "Amount", "number", { required: true, min: 0.01 }],
+    ["reference", "Reference", "text"],
+    ["notes", "Notes", "text", { wide: true }],
+  ],
+  Orders: [
+    ["order_date", "Order date", "date", { required: true, today: true }],
+    ["company_id", "Supplier", "company", { required: true }],
+    ["po_number", "PO number", "text"],
+    ["quantity", "Quantity (qtl)", "number"],
+    ["rate", "Rate", "number"],
+    ["order_total", "Total", "number", { total: true }],
+    ["delivery_date", "Delivery date", "date"],
+    ["status", "Status", "text"],
+    ["notes", "Notes", "text", { wide: true }],
+  ],
+  Rents: [
+    ["entry_date", "Loading date", "date", { required: true, today: true }],
+    ["company_id", "Supplier", "company", { required: true }],
+    ["vehicle_number", "Vehicle number", "text", { required: true }],
+    ["amount", "Rent amount", "number", { optional: true }],
+    ["paid_date", "Paid date", "date"],
+    ["account_name", "Paid to (account)", "text"],
+    ["notes", "Notes", "text", { wide: true }],
+  ],
+};
+
+export function RecordModal({
+  page,
+  title,
+  record,
+  companies,
+  today,
+  busy,
+  error,
+  onSave,
+  onClose,
+}) {
+  const fields = FIELDS[page];
+  const [form, setForm] = useState(() =>
+    Object.fromEntries(
+      fields.map(([name, , type, extra = {}]) => {
+        let value = record?.[name] ?? extra.initial ?? "";
+        if (!record && extra.today) value = today;
+        if (type === "date") value = String(value).slice(0, 10);
+        return [name, value];
+      }),
+    ),
+  );
+
+  const change = (name, value) =>
+    setForm((old) => {
+      const next = { ...old, [name]: value };
+      const totalField = fields.find((f) => f[3]?.total);
+      if (totalField && (name === "quantity" || name === "rate")) {
+        const total = Number(next.quantity || 0) * Number(next.rate || 0);
+        next[totalField[0]] = Math.round(total * 100) / 100;
+      }
+      // Sales: rejected = sold qty - unloaded qty (can still be typed over)
+      if (
+        page === "Sales" &&
+        (name === "quantity" || name === "unload_quantity") &&
+        String(next.unload_quantity) !== ""
+      ) {
+        const rejected =
+          Number(next.quantity || 0) - Number(next.unload_quantity);
+        next.rejected_quantity = Math.max(
+          0,
+          Math.round(rejected * 1000) / 1000,
+        );
+      }
+      return next;
+    });
+
+  const submit = (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(
+      fields.map(([name, , type, extra = {}]) => {
+        const value =
+          typeof form[name] === "string" ? form[name].trim() : form[name];
+        if (value !== "") {
+          return [name, type === "number" ? Number(value) : value];
+        }
+        // empty box: numbers become 0, everything optional becomes "no value"
+        return [name, type === "number" && !extra.optional ? 0 : null];
+      }),
+    );
+    onSave(body);
+  };
+
+  // suppliers for purchases / orders / rent, customers for sales
+  const wrongType =
+    page === "Sales" ? "Supplier" : page === "Payments" ? "" : "Customer";
+  const choices = companies.filter(
+    (c) => c.company_type !== wrongType || c.id === form.company_id,
+  );
+
+  return (
+    <Modal title={title} onClose={onClose}>
+      <form onSubmit={submit}>
+        <div className="form-grid">
+          {fields.map(([name, label, type, extra = {}]) => (
+            <label key={name} className={extra.wide ? "wide" : ""}>
+              {label}
+              {type === "select" || type === "company" ? (
+                <select
+                  value={form[name]}
+                  required={extra.required}
+                  onChange={(e) => change(name, e.target.value)}
+                >
+                  {type === "company" && <option value="">Select…</option>}
+                  {type === "company"
+                    ? choices.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))
+                    : extra.options.map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                </select>
+              ) : (
+                <input
+                  type={type}
+                  value={form[name]}
+                  required={extra.required}
+                  step={type === "number" ? "any" : undefined}
+                  min={type === "number" ? (extra.min ?? 0) : undefined}
+                  onChange={(e) => change(name, e.target.value)}
+                />
+              )}
+            </label>
+          ))}
+        </div>
+
+        {error && <div className="error">{error}</div>}
+
+        <div className="modal-actions">
+          <button type="button" className="secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={busy}>
+            <Plus size={14} /> {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export function UnloadModal({ sale, today, busy, error, onSave, onClose }) {
+  const [date, setDate] = useState(
+    String(sale.unload_date || today).slice(0, 10),
+  );
+  const [quantity, setQuantity] = useState(
+    Number(sale.unload_quantity) || sale.quantity || "",
+  );
+  const [reason, setReason] = useState(sale.rejected_reason || "");
+
+  // whatever the customer did not accept is the rejected quantity
+  const rejected =
+    quantity === ""
+      ? 0
+      : Math.max(
+          0,
+          Math.round((Number(sale.quantity || 0) - Number(quantity)) * 1000) /
+            1000,
+        );
+
+  return (
+    <Modal
+      title={`Unload ${sale.vehicle_number || "vehicle"}`}
+      onClose={onClose}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave({
+            unload_date: date,
+            unload_quantity: Number(quantity),
+            rejected_quantity: rejected,
+            rejected_reason: rejected > 0 ? reason.trim() || null : null,
+          });
+        }}
+      >
+        <div className="form-grid">
+          <label>
+            Unload date
+            <input
+              type="date"
+              required
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </label>
+          <label>
+            Unload quantity (qtl)
+            <input
+              type="number"
+              required
+              min="0"
+              step="any"
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+            />
+          </label>
+          <label>
+            Rejected quantity (qtl)
+            <input type="number" value={rejected} readOnly />
+          </label>
+          {rejected > 0 && (
+            <label className="wide">
+              Rejected reason / resold to
+              <input
+                type="text"
+                placeholder="e.g. Quality issue - resold to Sivan Agro & Traders"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+          )}
+        </div>
+
+        {error && <div className="error">{error}</div>}
+
+        <div className="modal-actions">
+          <button type="button" className="secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export function DuplicatesModal({
+  groups,
+  describe,
+  canDelete,
+  onDelete,
+  onClose,
+}) {
+  return (
+    <Modal title="Possible duplicates" onClose={onClose}>
+      {!groups.length && <p className="muted pad">No duplicates found.</p>}
+      {groups.map((group) => (
+        <ul className="dup-list" key={group[0].id}>
+          {group.map((row, i) => (
+            <li key={row.id}>
+              <AlertTriangle size={13} /> {describe(row)}
+              {i > 0 && canDelete && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => onDelete(row)}
+                  aria-label="Delete this copy"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ))}
+    </Modal>
+  );
+}

@@ -254,6 +254,8 @@ const resources = {
       "gross_total",
       "unload_date",
       "unload_quantity",
+      "rejected_quantity",
+      "rejected_reason",
       "payment_due_date",
       "purchase_reference",
       "notes",

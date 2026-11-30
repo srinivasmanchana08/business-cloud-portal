@@ -1,0 +1,723 @@
+// Describes the table shown on each page: columns, filters and totals.
+import React from "react";
+import { AlertTriangle } from "lucide-react";
+import { money, qty, showDate } from "./ui";
+
+const col = (key, label, kind, value, render) => ({
+  key,
+  label,
+  kind,
+  value: value || ((r) => r[key]),
+  render,
+});
+
+// Company name that opens that company's ledger.
+// Plain text for accounts that cannot see the ledger.
+const companyLink = (c, id, name = c.companyMap[id] || "Unknown") => {
+  if (!id) return "—";
+  if (!c.canSeeFinance) return name;
+  return (
+    <button type="button" className="link-btn" onClick={() => c.openLedger(id)}>
+      {name}
+    </button>
+  );
+};
+
+const companyCol = (key, label, c) =>
+  col(
+    key,
+    label,
+    null,
+    (r) => c.companyMap[r[key]] || "Unknown",
+    (r) => companyLink(c, r[key]),
+  );
+
+const day = (v) => String(v || "").slice(0, 10);
+const num = (v) => Number(v || 0);
+const sum = (rows, get) => rows.reduce((t, r) => t + num(get(r)), 0);
+
+const filter = (label, type, value, set, options) => ({
+  label,
+  type,
+  value,
+  set,
+  options,
+});
+
+const STATUS_CLASS = {
+  Sold: "sold",
+  Paid: "sold",
+  Unloaded: "sold",
+  Pending: "pending",
+  Part: "pending",
+  "No purchase": "orphan",
+};
+
+const pill = (text) =>
+  text ? (
+    <span className={`status-pill ${STATUS_CLASS[text] || "pending"}`}>
+      {text}
+    </span>
+  ) : (
+    "—"
+  );
+
+// =====================================================
+// Companies, Purchases, Sales, Payments, Purchase Orders
+// =====================================================
+
+export function recordView(c) {
+  const { page, filtered, totals } = c;
+  const company = companyCol("company_id", "Company", c);
+  const quantity = col("quantity", "Qty (qtl)", "qty");
+  const rate = col("rate", "Rate", "money");
+
+  const columns = {
+    Companies: [
+      col("name", "Name", null, null, (r) => companyLink(c, r.id, r.name)),
+      col("company_type", "Type"),
+      col("credit_days", "Credit days", "int"),
+      col("phone", "Phone"),
+      col("email", "Email"),
+      col("address", "Address"),
+    ],
+    Purchases: [
+      col("entry_date", "Date", "date"),
+      company,
+      col("voucher_no", "Voucher"),
+      col("vehicle_number", "Vehicle"),
+      col("particulars", "Particulars"),
+      quantity,
+      rate,
+      col("purchase_total", "Total", "money"),
+      c.canSeeFinance && col("paid_on", "Paid on", "date"),
+    ],
+    Sales: [
+      col("entry_date", "Date", "date"),
+      company,
+      col("voucher_no", "Voucher"),
+      col("vehicle_number", "Vehicle"),
+      quantity,
+      rate,
+      col("gross_total", "Total", "money"),
+      col("unload_date", "Unload date", "date"),
+      col("unload_quantity", "Unload qty", "qty"),
+      col("rejected_quantity", "Rejected qty", "qty"),
+      col("rejected_reason", "Rejected note"),
+      col("payment_due_date", "Due date", "date"),
+      c.canSeeFinance && col("pay_received", "Payment received", "date"),
+      c.canSeeFinance && col("pay_days", "Days", "int"),
+    ],
+    Payments: [
+      col("payment_date", "Date", "date"),
+      company,
+      col("direction", "Direction", null, null, (r) => (
+        <span className={`type-pill t-${r.direction}`}>{r.direction}</span>
+      )),
+      col("amount", "Amount", "money"),
+      col("reference", "Reference"),
+      col("notes", "Notes"),
+    ],
+    Orders: [
+      col("order_date", "Order date", "date"),
+      col("po_number", "PO number"),
+      company,
+      quantity,
+      rate,
+      col("order_total", "Total", "money"),
+      col("delivery_date", "Delivery date", "date"),
+      col("status", "Status"),
+    ],
+  }[page].filter(Boolean);
+
+  let filters = [];
+  if (c.dateKey) {
+    filters = [
+      filter(
+        "Company",
+        "select",
+        c.filters.company,
+        (v) => c.setFilterValue("company", v),
+        c.companyChoices,
+      ),
+      filter("From", "date", c.filters.from, (v) =>
+        c.setFilterValue("from", v),
+      ),
+      filter("To", "date", c.filters.to, (v) => c.setFilterValue("to", v)),
+    ];
+  }
+  if (page === "Payments") {
+    filters.push(
+      filter(
+        "Direction",
+        "select",
+        c.filters.direction,
+        (v) => c.setFilterValue("direction", v),
+        [
+          ["received", "Received"],
+          ["paid", "Paid"],
+        ],
+      ),
+    );
+  }
+
+  let totalItems = [];
+  if (page === "Payments") {
+    totalItems = [
+      ["Received", totals.received, "money"],
+      ["Paid", totals.paid, "money"],
+      ["Net", totals.received - totals.paid, "money"],
+    ];
+  } else if (page !== "Companies") {
+    totalItems = [
+      ["Quantity (qtl)", totals.quantity, "qty"],
+      ["Amount", totals.amount, "money"],
+    ];
+  }
+
+  return {
+    columns,
+    rows: filtered,
+    sort: c.dataSort,
+    onSort: c.sortData,
+    filters,
+    onClear: c.clearPageFilters,
+    totals: totalItems,
+    company: c.companyMap[c.filters.company],
+  };
+}
+
+// =====================================================
+// Ledger
+// =====================================================
+
+export function ledgerView(c) {
+  const [company, setCompany] = c.lCompany;
+  const [type, setType] = c.lType;
+  const [from, setFrom] = c.lFrom;
+  const [to, setTo] = c.lTo;
+
+  const entry = (r, kind, date, reference, amount) => ({
+    key: `${kind}-${r.id}`,
+    type: kind,
+    company_id: r.company_id,
+    company: c.companyMap[r.company_id] || "Unknown",
+    date: day(date),
+    ref: reference || "",
+    qty: r.quantity ?? null,
+    rate: r.rate ?? null,
+    amount: num(amount),
+    created_at: r.created_at,
+  });
+
+  const all = [
+    ...c.purchases.map((r) =>
+      entry(
+        r,
+        "Purchase",
+        r.entry_date,
+        r.voucher_no || r.vehicle_number,
+        r.purchase_total,
+      ),
+    ),
+    ...c.sales.map((r) =>
+      entry(
+        r,
+        "Sale",
+        r.entry_date,
+        r.voucher_no || r.vehicle_number,
+        r.gross_total,
+      ),
+    ),
+    ...c.payments.map((r) =>
+      entry(
+        r,
+        r.direction === "paid" ? "Paid" : "Received",
+        r.payment_date,
+        r.reference,
+        r.amount,
+      ),
+    ),
+  ];
+
+  const rows = c.sortRows(
+    all.filter(
+      (r) =>
+        (!company || r.company_id === company) &&
+        (!type || r.type === type) &&
+        (!from || r.date >= from) &&
+        (!to || r.date <= to) &&
+        c.matches(r.company, r.ref),
+    ),
+    (r) => r[c.lSort.key],
+    c.lSort,
+    c.byCreated,
+  );
+
+  const of = (kind) =>
+    sum(
+      rows.filter((r) => r.type === kind),
+      (r) => r.amount,
+    );
+
+  return {
+    columns: [
+      col("date", "Date", "date"),
+      col("type", "Type", null, null, (r) => (
+        <span className={`type-pill t-${r.type.toLowerCase()}`}>{r.type}</span>
+      )),
+      col("company", "Company", null, null, (r) =>
+        companyLink(c, r.company_id, r.company),
+      ),
+      col("ref", "Reference"),
+      col("qty", "Qty (qtl)", "qty"),
+      col("rate", "Rate", "money"),
+      col("amount", "Amount", "money"),
+    ],
+    rows,
+    rowKey: (r) => r.key,
+    sort: c.lSort,
+    onSort: c.sortL,
+    filters: [
+      filter("Company", "select", company, setCompany, c.companyChoices),
+      filter(
+        "Type",
+        "select",
+        type,
+        setType,
+        ["Purchase", "Sale", "Paid", "Received"].map((t) => [t, t]),
+      ),
+      filter("From", "date", from, setFrom),
+      filter("To", "date", to, setTo),
+    ],
+    onClear: () =>
+      [setCompany, setType, setFrom, setTo].forEach((set) => set("")),
+    totals: [
+      ["Purchases", of("Purchase"), "money"],
+      ["Paid", of("Paid"), "money"],
+      ["Sales", of("Sale"), "money"],
+      ["Received", of("Received"), "money"],
+    ],
+    company: c.companyMap[company],
+  };
+}
+
+// =====================================================
+// Payment dues (two tables: to receive / to pay)
+// =====================================================
+
+export function duesView(c, side) {
+  const receive = side === "receive";
+  const bills = receive ? c.sales : c.purchases;
+  const allocation = receive ? c.alloc.sales : c.alloc.purchases;
+  const byCompany = {};
+
+  bills.forEach((bill) => {
+    const balance = allocation[bill.id]?.balance || 0;
+    if (balance <= 1) return;
+    const row = (byCompany[bill.company_id] ||= {
+      id: bill.company_id,
+      company: c.companyMap[bill.company_id] || "Unknown",
+      bills: 0,
+      oldest: day(bill.entry_date),
+      amount: 0,
+    });
+    row.bills += 1;
+    row.amount += balance;
+    if (day(bill.entry_date) < row.oldest) row.oldest = day(bill.entry_date);
+  });
+
+  const sort = receive ? c.dueSort : c.paySort;
+  const rows = c.sortRows(
+    Object.values(byCompany)
+      .filter((r) => c.matches(r.company))
+      .map((r) => ({
+        ...r,
+        days: Math.max(0, c.daysBetween(r.oldest, c.today)),
+      })),
+    (r) => r[sort.key],
+    sort,
+  );
+
+  return {
+    title: receive ? "To receive" : "To pay",
+    columns: [
+      col("company", "Company", null, null, (r) =>
+        companyLink(c, r.id, r.company),
+      ),
+      col("bills", "Unpaid bills", "int"),
+      col("oldest", "Oldest bill", "date"),
+      col("days", "Days", "int"),
+      col("amount", "Amount", "money", null, (r) => (
+        <span className={receive ? "due-in" : "due-out"}>
+          {money(r.amount)}
+        </span>
+      )),
+    ],
+    rows,
+    sort,
+    onSort: receive ? c.sortDue : c.sortPay,
+    totals: [["Total due", sum(rows, (r) => r.amount), "money"]],
+  };
+}
+
+// =====================================================
+// Unload status
+// =====================================================
+
+export function unloadView(c) {
+  const [company, setCompany] = c.uCompany;
+  const [status, setStatus] = c.uStatus;
+  const [from, setFrom] = c.uFrom;
+  const [to, setTo] = c.uTo;
+
+  const rows = c.sortRows(
+    c.sales
+      .map((s) => {
+        const done = num(s.unload_quantity) > 0;
+        return {
+          ...s,
+          company: c.companyMap[s.company_id] || "Unknown",
+          status: done ? "Unloaded" : "Pending",
+          shortage: done ? num(s.quantity) - num(s.unload_quantity) : null,
+        };
+      })
+      .filter(
+        (r) =>
+          (!company || r.company_id === company) &&
+          (!status || r.status === status) &&
+          (!from || day(r.entry_date) >= from) &&
+          (!to || day(r.entry_date) <= to) &&
+          c.matches(r.company, r.vehicle_number, r.voucher_no),
+      ),
+    (r) => r[c.uSort.key],
+    c.uSort,
+    c.byCreated,
+  );
+
+  return {
+    columns: [
+      col("entry_date", "Sale date", "date"),
+      col("company", "Customer", null, null, (r) =>
+        companyLink(c, r.company_id, r.company),
+      ),
+      col("vehicle_number", "Vehicle"),
+      col("quantity", "Qty (qtl)", "qty"),
+      col("unload_date", "Unload date", "date"),
+      col("unload_quantity", "Unload qty", "qty"),
+      col("shortage", "Shortage", "qty"),
+      col("rejected_quantity", "Rejected qty", "qty"),
+      col("rejected_reason", "Rejected note"),
+      col("status", "Status", null, null, (r) => pill(r.status)),
+    ],
+    rows,
+    sort: c.uSort,
+    onSort: c.sortU,
+    filters: [
+      filter("Customer", "select", company, setCompany, c.companyChoices),
+      filter("Status", "select", status, setStatus, [
+        ["Pending", "Pending"],
+        ["Unloaded", "Unloaded"],
+      ]),
+      filter("From", "date", from, setFrom),
+      filter("To", "date", to, setTo),
+    ],
+    onClear: () =>
+      [setCompany, setStatus, setFrom, setTo].forEach((set) => set("")),
+    totals: [
+      ["Sold (qtl)", sum(rows, (r) => r.quantity), "qty"],
+      ["Unloaded (qtl)", sum(rows, (r) => r.unload_quantity), "qty"],
+      ["Rejected (qtl)", sum(rows, (r) => r.rejected_quantity), "qty"],
+      ["Pending", rows.filter((r) => r.status === "Pending").length, "int"],
+    ],
+    company: c.companyMap[company],
+  };
+}
+
+// =====================================================
+// Vehicle rent
+// =====================================================
+
+export function rentView(c) {
+  const [company, setCompany] = c.rCompany;
+  const [account, setAccount] = c.rAccount;
+  const [from, setFrom] = c.rFrom;
+  const [to, setTo] = c.rTo;
+  const [status, setStatus] = c.rStatus;
+
+  const accounts = [
+    ...new Set(c.rents.map((r) => r.account_name).filter(Boolean)),
+  ].sort();
+
+  const rows = c.sortRows(
+    c.rents
+      .map((r) => ({
+        ...r,
+        company: c.companyMap[r.company_id] || "Unknown",
+        status: c.isRentPaid(r) ? "Paid" : "Pending",
+      }))
+      .filter(
+        (r) =>
+          (!company || r.company_id === company) &&
+          (!account || r.account_name === account) &&
+          (!status || r.status === status) &&
+          (!from || day(r.entry_date) >= from) &&
+          (!to || day(r.entry_date) <= to) &&
+          c.matches(r.company, r.vehicle_number, r.account_name),
+      ),
+    (r) => r[c.rSort.key],
+    c.rSort,
+    c.byCreated,
+  );
+
+  return {
+    columns: [
+      col("entry_date", "Loading date", "date"),
+      col("vehicle_number", "Vehicle"),
+      col("company", "Supplier", null, null, (r) =>
+        companyLink(c, r.company_id, r.company),
+      ),
+      col("amount", "Rent", "money"),
+      col("paid_date", "Paid date", "date"),
+      col("account_name", "Paid to"),
+      col("status", "Status", null, null, (r) => pill(r.status)),
+    ],
+    rows,
+    sort: c.rSort,
+    onSort: c.sortR,
+    filters: [
+      filter("Supplier", "select", company, setCompany, c.companyChoices),
+      filter(
+        "Paid to",
+        "select",
+        account,
+        setAccount,
+        accounts.map((a) => [a, a]),
+      ),
+      filter("Status", "select", status, setStatus, [
+        ["Paid", "Paid"],
+        ["Pending", "Pending"],
+      ]),
+      filter("From", "date", from, setFrom),
+      filter("To", "date", to, setTo),
+    ],
+    onClear: () =>
+      [setCompany, setAccount, setStatus, setFrom, setTo].forEach((set) =>
+        set(""),
+      ),
+    totals: [
+      ["Total rent", sum(rows, (r) => r.amount), "money"],
+      [
+        "Pending",
+        sum(
+          rows.filter((r) => r.status === "Pending"),
+          (r) => r.amount,
+        ),
+        "money",
+      ],
+    ],
+    company: c.companyMap[company],
+  };
+}
+
+// =====================================================
+// Vehicle tracking and vehicle details
+// =====================================================
+
+function tripColumns(c) {
+  const side = (key) => (r) => r[key];
+  const vehicle = (r) => r.p?.vehicle_number || r.s?.vehicle_number;
+  const name = (key) => (r) => c.companyMap[r[key]?.company_id];
+  const field = (key, name_) => (r) => r[key]?.[name_];
+  const link = (key) => (r) => companyLink(c, r[key]?.company_id);
+
+  return {
+    vehicle: col("vehicle", "Vehicle", null, vehicle),
+    pdate: col("pdate", "Purchase date", "date", field("p", "entry_date")),
+    pco: col("pco", "Supplier", null, name("p"), link("p")),
+    pqty: col("pqty", "Buy qty", "qty", field("p", "quantity")),
+    prate: col("prate", "Buy rate", "money", field("p", "rate")),
+    ptotal: col("ptotal", "Purchase", "money", field("p", "purchase_total")),
+    sdate: col("sdate", "Sale date", "date", field("s", "entry_date")),
+    sco: col("sco", "Customer", null, name("s"), link("s")),
+    sqty: col("sqty", "Sell qty", "qty", field("s", "quantity")),
+    srate: col("srate", "Sell rate", "money", field("s", "rate")),
+    stotal: col("stotal", "Sale", "money", field("s", "gross_total")),
+    udate: col("udate", "Unload date", "date", field("s", "unload_date")),
+    uqty: col("uqty", "Unload qty", "qty", field("s", "unload_quantity")),
+    paydate: col("paydate", "Payment date", "date", side("payDate")),
+    paytotal: col("paytotal", "Received", "money", (r) =>
+      r.s ? r.paid : null,
+    ),
+    days: col("days", "Days", "int", side("days")),
+    rent: col("rent", "Rent", "money", (r) => (r.p ? r.rent : null)),
+    margin: col("margin", "Margin", "money", side("margin")),
+  };
+}
+
+export function trackingView(c) {
+  const [pCompany, setPCompany] = c.tPCompany;
+  const [sCompany, setSCompany] = c.tSCompany;
+  const [from, setFrom] = c.tFrom;
+  const [to, setTo] = c.tTo;
+  const [status, setStatus] = c.tStatus;
+  const [mismatch, setMismatch] = c.tMismatch;
+  const k = tripColumns(c);
+  const t = c.tracking.totals;
+
+  const statusColumn = col(
+    "status",
+    "Status",
+    null,
+    (r) => r.status,
+    (r) => (
+      <>
+        {pill(r.status)}{" "}
+        {r.mismatch && (
+          <span
+            className="qty-mismatch"
+            title={`Bought and sold quantity differ by ${qty(r.diff)} qtl`}
+          >
+            <AlertTriangle size={14} />
+          </span>
+        )}
+      </>
+    ),
+  );
+
+  return {
+    columns: [
+      k.vehicle,
+      k.pdate,
+      k.pco,
+      k.pqty,
+      k.prate,
+      k.ptotal,
+      k.sdate,
+      k.sco,
+      k.sqty,
+      k.srate,
+      k.stotal,
+      c.canSeeFinance && k.days,
+      c.isOwner && k.rent,
+      c.isOwner && k.margin,
+      statusColumn,
+    ].filter(Boolean),
+    rows: c.tracking.rows,
+    rowKey: (r) => r.key,
+    sort: c.tSort,
+    onSort: c.sortT,
+    filters: [
+      filter("Supplier", "select", pCompany, setPCompany, c.companyChoices),
+      filter("Customer", "select", sCompany, setSCompany, c.companyChoices),
+      filter("From", "date", from, setFrom),
+      filter("To", "date", to, setTo),
+      filter(
+        "Status",
+        "select",
+        status,
+        setStatus,
+        ["Sold", "Pending", "No purchase"].map((s) => [s, s]),
+      ),
+      filter("Quantity mismatch", "check", mismatch, setMismatch),
+    ],
+    onClear: () => {
+      [setPCompany, setSCompany, setFrom, setTo, setStatus].forEach((set) =>
+        set(""),
+      );
+      setMismatch(false);
+    },
+    totals: [
+      ["Bought (qtl)", t.pQty, "qty"],
+      ["Purchases", t.pTotal, "money"],
+      ["Sold (qtl)", t.sQty, "qty"],
+      ["Sales", t.sTotal, "money"],
+      c.isOwner && ["Rent", t.rent, "money"],
+      c.isOwner && ["Margin", t.margin, "money"],
+      ["Pending", t.pending, "int"],
+    ].filter(Boolean),
+    company: c.companyMap[pCompany || sCompany],
+  };
+}
+
+export function tripsDetailView(c) {
+  const [pCompany, setPCompany] = c.vPCompany;
+  const [sCompany, setSCompany] = c.vSCompany;
+  const [from, setFrom] = c.vFrom;
+  const [to, setTo] = c.vTo;
+  const [payment, setPayment] = c.vPay;
+  const k = tripColumns(c);
+  const t = c.tripsView.totals;
+
+  const payColumn = col(
+    "paystate",
+    "Payment",
+    null,
+    (r) => r.payState,
+    (r) => pill(r.payState),
+  );
+
+  return {
+    columns: [
+      k.vehicle,
+      k.pdate,
+      k.pco,
+      k.prate,
+      k.pqty,
+      k.ptotal,
+      c.isOwner && k.rent,
+      k.sdate,
+      k.sco,
+      k.stotal,
+      k.udate,
+      k.uqty,
+      c.canSeeFinance && k.paydate,
+      c.canSeeFinance && k.days,
+      c.canSeeFinance && k.paytotal,
+      c.isOwner && k.margin,
+      c.canSeeFinance && payColumn,
+    ].filter(Boolean),
+    rows: c.tripsView.rows,
+    rowKey: (r) => r.key,
+    sort: c.vSort,
+    onSort: c.sortV,
+    filters: [
+      filter("Supplier", "select", pCompany, setPCompany, c.companyChoices),
+      filter("Customer", "select", sCompany, setSCompany, c.companyChoices),
+      filter("From", "date", from, setFrom),
+      filter("To", "date", to, setTo),
+      c.canSeeFinance &&
+        filter(
+          "Payment",
+          "select",
+          payment,
+          setPayment,
+          ["Paid", "Part", "Pending"].map((s) => [s, s]),
+        ),
+    ].filter(Boolean),
+    onClear: () =>
+      [setPCompany, setSCompany, setFrom, setTo, setPayment].forEach((set) =>
+        set(""),
+      ),
+    totals: [
+      ["Bought (qtl)", t.pQty, "qty"],
+      ["Purchases", t.pTotal, "money"],
+      ["Sales", t.sTotal, "money"],
+      c.canSeeFinance && ["Received", t.paid, "money"],
+      c.isOwner && ["Rent", t.rent, "money"],
+      c.isOwner && ["Margin", t.margin, "money"],
+    ].filter(Boolean),
+    company: c.companyMap[pCompany || sCompany],
+  };
+}
+
+export const describeRecord = (r, companyMap) =>
+  [
+    r.name || companyMap[r.company_id],
+    showDate(r.entry_date || r.order_date || r.created_at),
+    r.voucher_no || r.po_number,
+    r.vehicle_number,
+    r.quantity ? `${qty(r.quantity)} qtl` : "",
+  ]
+    .filter((x) => x && x !== "—")
+    .join(" · ");
