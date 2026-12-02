@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   FileText,
   Plus,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
@@ -54,68 +55,86 @@ const isNumber = (kind) => ["money", "qty", "int"].includes(kind);
 
 // filter = { label, type: "select" | "date" | "check", value, set, options }
 export function Filters({ filters, onClear }) {
+  const [open, setOpen] = useState(false);
   if (!filters?.length) return null;
   const active = filters.some((f) => f.value);
+  const count = filters.filter((f) => f.value).length;
 
   return (
-    <div className="filter-bar">
-      {filters.map((f) => (
-        <label
-          key={f.label}
-          className={f.type === "check" ? "check-filter" : ""}
-        >
-          {f.type === "check" ? (
-            <span
-              title={f.label}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                cursor: "pointer",
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={f.value}
-                onChange={(e) => f.set(e.target.checked)}
-                style={{ marginRight: "5px" }}
-              />
-              <AlertTriangle
-                size={16}
-                color={f.value ? "#d98a00" : "#8296aa"}
-              />
-            </span>
-          ) : (
-            <>
-              {f.label}
-              {f.type === "select" ? (
-                <select value={f.value} onChange={(e) => f.set(e.target.value)}>
-                  <option value="">All</option>
-                  {f.options.map(([value, text]) => (
-                    <option key={value} value={value}>
-                      {text}
-                    </option>
-                  ))}
-                </select>
-              ) : (
+    <div className="filter-wrap">
+      {/* small screens: filters hide behind this button so the table gets the space */}
+      <button
+        type="button"
+        className="secondary filter-toggle"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+      >
+        <SlidersHorizontal size={15} />
+        Filters
+        {count > 0 && <b className="filter-count">{count}</b>}
+      </button>
+      <div className={`filter-bar${open ? " open" : ""}`}>
+        {filters.map((f) => (
+          <label
+            key={f.label}
+            className={f.type === "check" ? "check-filter" : ""}
+          >
+            {f.type === "check" ? (
+              <span
+                title={f.label}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  cursor: "pointer",
+                }}
+              >
                 <input
-                  type="date"
-                  value={f.value}
-                  onChange={(e) => f.set(e.target.value)}
+                  type="checkbox"
+                  checked={f.value}
+                  onChange={(e) => f.set(e.target.checked)}
+                  style={{ marginRight: "5px" }}
                 />
-              )}
-            </>
-          )}
-        </label>
-      ))}
-      {active && (
-        <button
-          type="button"
-          className="secondary clear-filters"
-          onClick={onClear}
-        >
-          <X size={13} /> Clear
-        </button>
-      )}
+                <AlertTriangle
+                  size={16}
+                  color={f.value ? "#d98a00" : "#8296aa"}
+                />
+              </span>
+            ) : (
+              <>
+                {f.label}
+                {f.type === "select" ? (
+                  <select
+                    value={f.value}
+                    onChange={(e) => f.set(e.target.value)}
+                  >
+                    <option value="">All</option>
+                    {f.options.map(([value, text]) => (
+                      <option key={value} value={value}>
+                        {text}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="date"
+                    value={f.value}
+                    onChange={(e) => f.set(e.target.value)}
+                  />
+                )}
+              </>
+            )}
+          </label>
+        ))}
+        {active && (
+          <button
+            type="button"
+            className="secondary clear-filters"
+            onClick={onClear}
+          >
+            <X size={13} /> Clear
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -152,7 +171,14 @@ function SortHead({ column, sort, onSort }) {
  *   rowKey?(row), actions?(row)
  * }
  */
-export function TablePanel({ view, loading, onExport, exporting, tools }) {
+export function TablePanel({
+  view,
+  loading,
+  onExport,
+  exporting,
+  tools,
+  canExcel = true,
+}) {
   const { title, columns, rows, totals = [], actions } = view;
 
   return (
@@ -169,23 +195,27 @@ export function TablePanel({ view, loading, onExport, exporting, tools }) {
 
         <div className="export-actions">
           {tools}
-          <button
-            type="button"
-            className="secondary"
-            disabled={exporting || !rows.length}
-            onClick={() => onExport("excel")}
-          >
-            <FileSpreadsheet size={15} />
-            <span className="add-text">Excel</span>
-          </button>
+          {canExcel && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={exporting || !rows.length}
+              onClick={() => onExport("excel")}
+              title="Export to Excel"
+              aria-label="Export to Excel"
+            >
+              <FileSpreadsheet size={16} />
+            </button>
+          )}
           <button
             type="button"
             className="secondary"
             disabled={exporting || !rows.length}
             onClick={() => onExport("pdf")}
+            title="Export to PDF"
+            aria-label="Export to PDF"
           >
-            <FileText size={15} />
-            <span className="add-text">PDF</span>
+            <FileText size={16} />
           </button>
         </div>
       </div>
@@ -323,12 +353,10 @@ const FIELDS = {
   ],
   Orders: [
     ["order_date", "Order date", "date", { required: true, today: true }],
-    ["company_id", "Supplier", "company", { required: true }],
-    ["po_number", "PO number", "text"],
+    ["company_id", "Company", "company", { required: true }],
     ["quantity", "Quantity (qtl)", "number"],
     ["rate", "Rate", "number"],
     ["order_total", "Total", "number", { total: true }],
-    ["delivery_date", "Delivery date", "date"],
     ["status", "Status", "text"],
     ["notes", "Notes", "text", { wide: true }],
   ],
@@ -406,8 +434,13 @@ export function RecordModal({
   };
 
   // suppliers for purchases / orders / rent, customers for sales
+  // (purchase orders and payments list every company)
   const wrongType =
-    page === "Sales" ? "Supplier" : page === "Payments" ? "" : "Customer";
+    page === "Sales"
+      ? "Supplier"
+      : page === "Payments" || page === "Orders"
+        ? ""
+        : "Customer";
   const choices = companies.filter(
     (c) => c.company_type !== wrongType || c.id === form.company_id,
   );

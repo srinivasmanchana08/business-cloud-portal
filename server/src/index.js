@@ -300,6 +300,7 @@ const resources = {
     table: "vehicle_rents",
     scoped: true,
     ownerOnly: true,
+    viewerCanRead: true, // needed so the viewer's Margin includes rent (GET only)
     fields: [
       "company_id",
       "entry_date",

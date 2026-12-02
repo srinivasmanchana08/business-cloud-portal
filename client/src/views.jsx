@@ -118,12 +118,10 @@ export function recordView(c) {
     ],
     Orders: [
       col("order_date", "Order date", "date"),
-      col("po_number", "PO number"),
       company,
       quantity,
       rate,
       col("order_total", "Total", "money"),
-      col("delivery_date", "Delivery date", "date"),
       col("status", "Status"),
     ],
   }[page].filter(Boolean);
@@ -190,8 +188,10 @@ export function recordView(c) {
 // =====================================================
 
 export function ledgerView(c) {
-  const [company, setCompany] = c.lCompany;
+  const [supplier, setSupplier] = c.lSupplier;
+  const [customer, setCustomer] = c.lCustomer;
   const [type, setType] = c.lType;
+  const picked = [supplier, customer].filter(Boolean);
   const [from, setFrom] = c.lFrom;
   const [to, setTo] = c.lTo;
 
@@ -241,7 +241,7 @@ export function ledgerView(c) {
   const rows = c.sortRows(
     all.filter(
       (r) =>
-        (!company || r.company_id === company) &&
+        (!picked.length || picked.includes(r.company_id)) &&
         (!type || r.type === type) &&
         (!from || r.date >= from) &&
         (!to || r.date <= to) &&
@@ -257,6 +257,63 @@ export function ledgerView(c) {
       rows.filter((r) => r.type === kind),
       (r) => r.amount,
     );
+
+  // ---- totals
+  const buy = of("Purchase");
+  const paid = of("Paid");
+  const sold = of("Sale");
+  const got = of("Received");
+  const qtyOf = (kind) =>
+    sum(
+      rows.filter((r) => r.type === kind),
+      (r) => r.qty,
+    );
+  const qBuy = qtyOf("Purchase");
+  const qSell = qtyOf("Sale");
+
+  const hasBuy = rows.some((r) => r.type === "Purchase" || r.type === "Paid");
+  const hasSell = rows.some((r) => r.type === "Sale" || r.type === "Received");
+
+  const buyItems = [
+    ["Purchases", buy, "money"],
+    ["Paid", paid, "money"],
+    ["Need to pay", buy - paid, "money"],
+    ["Purchase qty", qBuy, "qty"],
+  ];
+  const sellItems = [
+    ["Sales", sold, "money"],
+    ["Received", got, "money"],
+    ["Need to receive", sold - got, "money"],
+    ["Sales qty", qSell, "qty"],
+  ];
+
+  let totals;
+  if (!picked.length) {
+    // nothing selected: everything, as before, plus what is still due
+    totals = [
+      ["Purchases", buy, "money"],
+      ["Paid", paid, "money"],
+      ["Sales", sold, "money"],
+      ["Received", got, "money"],
+      ["Need to pay", buy - paid, "money"],
+      ["Need to receive", sold - got, "money"],
+      ["Purchase qty", qBuy, "qty"],
+      ["Sales qty", qSell, "qty"],
+      ["Qty balance (purchase - sales)", qBuy - qSell, "qty"],
+    ];
+  } else if (hasBuy && hasSell) {
+    // company that is both supplier and customer
+    totals = [
+      ...buyItems.slice(0, 3),
+      ...sellItems.slice(0, 3),
+      ["Net (receive - pay)", sold - got - (buy - paid), "money"],
+      buyItems[3],
+      sellItems[3],
+      ["Qty balance (purchase - sales)", qBuy - qSell, "qty"],
+    ];
+  } else {
+    totals = hasSell ? sellItems : buyItems;
+  }
 
   return {
     columns: [
@@ -277,7 +334,8 @@ export function ledgerView(c) {
     sort: c.lSort,
     onSort: c.sortL,
     filters: [
-      filter("Company", "select", company, setCompany, c.companyChoices),
+      filter("Supplier", "select", supplier, setSupplier, c.supplierChoices),
+      filter("Customer", "select", customer, setCustomer, c.customerChoices),
       filter(
         "Type",
         "select",
@@ -289,14 +347,14 @@ export function ledgerView(c) {
       filter("To", "date", to, setTo),
     ],
     onClear: () =>
-      [setCompany, setType, setFrom, setTo].forEach((set) => set("")),
-    totals: [
-      ["Purchases", of("Purchase"), "money"],
-      ["Paid", of("Paid"), "money"],
-      ["Sales", of("Sale"), "money"],
-      ["Received", of("Received"), "money"],
-    ],
-    company: c.companyMap[company],
+      [setSupplier, setCustomer, setType, setFrom, setTo].forEach((set) =>
+        set(""),
+      ),
+    totals,
+    company:
+      picked.length === 1 || (picked.length === 2 && supplier === customer)
+        ? c.companyMap[picked[0]]
+        : "",
   };
 }
 
@@ -739,7 +797,7 @@ export function trackingView(c) {
       k.stotal,
       c.canSeeFinance && k.days,
       c.isOwner && k.rent,
-      c.isOwner && k.margin,
+      c.canSeeFinance && k.margin,
       statusColumn,
     ].filter(Boolean),
     rows: c.tracking.rows,
@@ -772,7 +830,7 @@ export function trackingView(c) {
       ["Sold (qtl)", t.sQty, "qty"],
       ["Sales", t.sTotal, "money"],
       c.isOwner && ["Rent", t.rent, "money"],
-      c.isOwner && ["Margin", t.margin, "money"],
+      c.canSeeFinance && ["Margin", t.margin, "money"],
       ["Pending", t.pending, "int"],
     ].filter(Boolean),
     company: c.companyMap[pCompany || sCompany],
@@ -813,7 +871,7 @@ export function tripsDetailView(c) {
       c.canSeeFinance && k.paydate,
       c.canSeeFinance && k.days,
       c.canSeeFinance && k.paytotal,
-      c.isOwner && k.margin,
+      c.canSeeFinance && k.margin,
       c.canSeeFinance && payColumn,
     ].filter(Boolean),
     rows: c.tripsView.rows,
@@ -844,7 +902,7 @@ export function tripsDetailView(c) {
       ["Sales", t.sTotal, "money"],
       c.canSeeFinance && ["Received", t.paid, "money"],
       c.isOwner && ["Rent", t.rent, "money"],
-      c.isOwner && ["Margin", t.margin, "money"],
+      c.canSeeFinance && ["Margin", t.margin, "money"],
     ].filter(Boolean),
     company: c.companyMap[pCompany || sCompany],
   };

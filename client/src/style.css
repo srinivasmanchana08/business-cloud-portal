@@ -1785,3 +1785,139 @@ button:disabled {
   width: auto;
   margin: 0;
 }
+
+/* ---------- Small screens: more room for the table ---------- */
+.filter-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.filter-toggle {
+  display: none;
+}
+
+.filter-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--sky, #38a9d6);
+  color: #fff;
+  font-size: 11px;
+}
+
+@media (max-width: 860px) {
+
+  /* title + count on the left, Filters button and export icons on the right */
+  .table-toolbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .table-toolbar>div:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .table-toolbar>div:first-child .muted {
+    max-width: none;
+  }
+
+  /* let the button and the filter list act as direct children of the toolbar */
+  .filter-wrap {
+    display: contents;
+  }
+
+  .filter-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+
+  /* the filter list opens as a panel under the toolbar, 2 per row */
+  .table-toolbar {
+    position: relative;
+    flex-wrap: wrap;
+  }
+
+  .filter-bar {
+    display: none;
+    flex: 0 0 100%;
+    order: 10;
+    width: 100%;
+    margin-top: 6px;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .filter-bar.open {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 10px;
+    background: var(--surface-tint);
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+  }
+
+  .table-toolbar .filter-bar.open {
+    padding: 10px;
+  }
+
+  .filter-bar label {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+  }
+
+  .filter-bar select,
+  .filter-bar input:not([type="checkbox"]) {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .filter-bar .clear-filters {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  /* wider table, less padding around it */
+  .panel.fill {
+    padding: 10px;
+    min-height: 0;
+  }
+
+  /* totals: one compact row you can swipe sideways */
+  .panel.fill .totals-bar.one-line {
+    padding: 6px 8px;
+    gap: 8px;
+  }
+
+  .totals-bar.one-line .totals-label {
+    display: none;
+  }
+
+  .totals-bar.one-line .totals-items {
+    justify-content: flex-start;
+    gap: 18px;
+    padding-bottom: 2px;
+  }
+
+  .panel.fill .totals-items div {
+    align-items: flex-start;
+  }
+
+  .totals-bar.one-line .totals-items span {
+    font-size: 9.5px;
+  }
+
+  .totals-bar.one-line .totals-items b {
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+}

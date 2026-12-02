@@ -544,8 +544,6 @@ function isDuplicate(page, a, b) {
 
   if (page === "Orders") {
     if (!sameCo || dayOf(a.order_date) !== dayOf(b.order_date)) return false;
-    if (lc(a.po_number) || lc(b.po_number))
-      return lc(a.po_number) === lc(b.po_number);
     return (
       num3(a.quantity) === num3(b.quantity) && num3(a.rate) === num3(b.rate)
     );
@@ -885,7 +883,8 @@ export default function App() {
   const [rStatus, setRStatus] = useState("");
   const [rSort, setRSort] = useState({ key: "entry_date", dir: "asc" });
 
-  const [lCompany, setLCompany] = useState("");
+  const [lSupplier, setLSupplier] = useState("");
+  const [lCustomer, setLCustomer] = useState("");
   const [lType, setLType] = useState("");
   const [lFrom, setLFrom] = useState("");
   const [lTo, setLTo] = useState("");
@@ -1125,7 +1124,7 @@ export default function App() {
   const canSeeFinance = isOwner || isViewer;
   const allowedLists = (lists) =>
     lists.filter((p) =>
-      p === "Rents" ? isOwner : p === "Payments" ? canSeeFinance : true,
+      p === "Rents" || p === "Payments" ? canSeeFinance : true,
     );
 
   const refresh = useCallback(
@@ -1469,7 +1468,9 @@ export default function App() {
         r.s ? r.sales.reduce((t, x) => t + Number(x.quantity || 0), 0) : null,
       srate: (r) => (r.s ? Number(r.s.rate || 0) : null),
       stotal: (r) =>
-        r.s ? r.sales.reduce((t, x) => t + Number(x.gross_total || 0), 0) : null,
+        r.s
+          ? r.sales.reduce((t, x) => t + Number(x.gross_total || 0), 0)
+          : null,
       days: (r) => (r.s ? (alloc.sales[r.s.id]?.days ?? null) : null),
       rent: (r) => (r.p ? r.rent : null),
       margin: (r) => r.margin,
@@ -1631,9 +1632,9 @@ export default function App() {
         let match = byVoucher[normVehicle(s.purchase_reference)];
         if (!match) {
           const candidates = vehicleCandidates(
-          byVehicle[normVehicle(s.vehicle_number)] || [],
-          s,
-        );
+            byVehicle[normVehicle(s.vehicle_number)] || [],
+            s,
+          );
           match = candidates.find((p) => !p._sales.length) || candidates[0];
         }
         if (match) match._sales.push(s);
@@ -2037,8 +2038,11 @@ export default function App() {
     (isOwner || !OWNER_ONLY_PAGES.includes(name)) &&
     !(isViewer && VIEWER_HIDDEN_PAGES.includes(name));
 
+  // viewers do not get Vehicle Tracking or Rate Wise
   const tabs = [LEDGER, DUES, UNLOAD, TRACK, TRIPS, RATES].filter(
-    (t) => canSeeFinance || ![LEDGER, DUES].includes(t),
+    (t) =>
+      (canSeeFinance || ![LEDGER, DUES].includes(t)) &&
+      !(isViewer && [TRACK, RATES].includes(t)),
   );
 
   const matches = (...values) => {
@@ -2049,7 +2053,9 @@ export default function App() {
   // full ledger of one company: old ledger filters are cleared
   const openLedger = (companyId) => {
     go(LEDGER, biz);
-    setLCompany(companyId);
+    const co = companyOptions.find((x) => x.id === companyId);
+    setLSupplier(co && co.company_type !== "Customer" ? companyId : "");
+    setLCustomer(co && co.company_type !== "Supplier" ? companyId : "");
     setLType("");
     setLFrom("");
     setLTo("");
@@ -2083,7 +2089,10 @@ export default function App() {
     byCreated,
     lSort,
     sortL,
-    lCompany: [lCompany, setLCompany],
+    lSupplier: [lSupplier, setLSupplier],
+    lCustomer: [lCustomer, setLCustomer],
+    supplierChoices: suppliers.map((c) => [c.id, c.name]),
+    customerChoices: customers.map((c) => [c.id, c.name]),
     lType: [lType, setLType],
     lFrom: [lFrom, setLFrom],
     lTo: [lTo, setLTo],
@@ -2155,6 +2164,7 @@ export default function App() {
       tools={tools}
       loading={loading}
       exporting={exporting}
+      canExcel={!isViewer}
       onExport={(type) => exportView(view, type)}
     />
   );
@@ -2186,6 +2196,10 @@ export default function App() {
     }
     if (page === USERS) {
       return isOwner ? <UsersPanel api={api} myId={session.user.id} /> : null;
+    }
+    // viewers cannot open Vehicle Tracking or Rate Wise (even from a saved link)
+    if (isViewer && [TRACK, RATES].includes(page)) {
+      return <p className="muted pad">You do not have access to this page.</p>;
     }
     // finance pages stay hidden from accounts without a role
     if (!canSeeFinance && [LEDGER, DUES].includes(page)) {
