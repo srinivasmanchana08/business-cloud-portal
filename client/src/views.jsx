@@ -362,8 +362,8 @@ export function ledgerView(c) {
 // Payment dues (two tables: to receive / to pay)
 // =====================================================
 
-export function duesView(c, side) {
-  const receive = side === "receive";
+// Unpaid bills of one side, added up per company.
+function dueByCompany(c, receive) {
   const bills = receive ? c.sales : c.purchases;
   const allocation = receive ? c.alloc.sales : c.alloc.purchases;
   const byCompany = {};
@@ -381,6 +381,27 @@ export function duesView(c, side) {
     row.bills += 1;
     row.amount += balance;
     if (day(bill.entry_date) < row.oldest) row.oldest = day(bill.entry_date);
+  });
+
+  return byCompany;
+}
+
+export function duesView(c, side) {
+  const receive = side === "receive";
+
+  // A company that is both a customer and a supplier is netted:
+  // (we receive) - (we pay). The result goes to To receive when positive,
+  // or to To pay when negative, so the same company never shows in both.
+  const toReceive = dueByCompany(c, true);
+  const toPay = dueByCompany(c, false);
+  const mine = receive ? toReceive : toPay;
+  const other = receive ? toPay : toReceive;
+  const byCompany = {};
+
+  Object.values(mine).forEach((row) => {
+    const against = other[row.id]?.amount || 0;
+    const left = row.amount - against;
+    if (left > 1) byCompany[row.id] = { ...row, amount: left };
   });
 
   const sort = receive ? c.dueSort : c.paySort;
@@ -517,7 +538,7 @@ export function unloadView(c) {
     sort: c.uSort,
     onSort: c.sortU,
     filters: [
-      filter("Customer", "select", company, setCompany, c.companyChoices),
+      filter("Customer", "select", company, setCompany, c.customerChoices),
       filter("Status", "select", status, setStatus, [
         ["Pending", "Pending"],
         ["Unloaded", "Unloaded"],
