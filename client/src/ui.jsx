@@ -1,9 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  ChevronDown,
   FileSpreadsheet,
   FileText,
   Plus,
@@ -656,5 +657,67 @@ export function DuplicatesModal({
         </ul>
       ))}
     </Modal>
+  );
+}
+
+// Drop-down button for the top navigation bar.
+// items = [{ id, label, active }]; onPick(id) is called when one is chosen.
+export function NavMenu({ label, items, onPick, current }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  const anyActive = items.some((i) => i.active);
+
+  // close when tapping outside or pressing Esc
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => {
+      if (box.current && !box.current.contains(e.target)) setOpen(false);
+    };
+    const esc = (e) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("touchstart", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("touchstart", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  if (!items.length) return null;
+
+  return (
+    <div className="navmenu" ref={box}>
+      <button
+        type="button"
+        className={`subtab ${anyActive ? "active" : ""}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {label}
+        {current ? <span className="navmenu-current">{current}</span> : null}
+        <ChevronDown size={14} />
+      </button>
+
+      {open && (
+        <div className="navmenu-list" role="menu">
+          {items.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="menuitem"
+              className={`navmenu-item ${item.active ? "active" : ""}`}
+              onClick={() => {
+                setOpen(false);
+                onPick(item.id);
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

@@ -48,6 +48,7 @@ import Dashboard from "./Dashboard";
 import {
   TablePanel,
   Modal,
+  NavMenu,
   RecordModal,
   UnloadModal,
   DuplicatesModal,
@@ -847,6 +848,11 @@ export default function App() {
 
   const [openFolders, setOpenFolders] = useState({});
   const [biz, setBiz] = useState(() => readView().biz);
+  // last business that was open: the top menu keeps using it on the dashboard
+  const [lastBiz, setLastBiz] = useState(() => readView().biz);
+  useEffect(() => {
+    if (biz) setLastBiz(biz);
+  }, [biz]);
 
   useEffect(() => {
     dispatch(setBusiness(biz));
@@ -2045,6 +2051,13 @@ export default function App() {
       !(isViewer && [TRACK, RATES].includes(t)),
   );
 
+  // top menu: Accounts and Vehicle drop-downs (shown on every page)
+  const barBiz = biz || lastBiz || folders[0].name;
+  const accountItems = [LEDGER, DUES, RATES].filter((t) => tabs.includes(t));
+  const vehicleItems = [TRACK, TRIPS, UNLOAD]
+    .filter((t) => tabs.includes(t))
+    .concat(["Purchases", "Sales", "Vehicle Rent"].filter(allowed));
+
   const matches = (...values) => {
     const q = search.trim().toLowerCase();
     return !q || values.join(" ").toLowerCase().includes(q);
@@ -2413,22 +2426,40 @@ export default function App() {
           </div>
         </header>
 
-        {biz && (
-          <div className="subtabs">
-            <span className="subtab subtab-menu">{biz}</span>
-            <span className="subtabs-sep" />
-            {tabs.map((t) => (
-              <button
-                key={t}
-                type="button"
-                className={`subtab ${page === t ? "active" : ""}`}
-                onClick={() => go(t, biz)}
-              >
-                {labelOf(t)}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="subtabs">
+          {/* business the menus below open in */}
+          <NavMenu
+            label={barBiz}
+            items={folders.map((f) => ({
+              id: f.name,
+              label: f.name,
+              active: f.name === barBiz,
+            }))}
+            onPick={(name) => {
+              setLastBiz(name);
+              if (biz) go(page, name);
+            }}
+          />
+          <span className="subtabs-sep" />
+          <NavMenu
+            label="Accounts"
+            items={accountItems.map((t) => ({
+              id: t,
+              label: labelOf(t),
+              active: biz && page === t,
+            }))}
+            onPick={(t) => go(t, barBiz)}
+          />
+          <NavMenu
+            label="Vehicle"
+            items={vehicleItems.map((t) => ({
+              id: t,
+              label: labelOf(t),
+              active: biz && page === t,
+            }))}
+            onPick={(t) => go(t, barBiz)}
+          />
+        </div>
 
         <div className="content">
           {storeError && (

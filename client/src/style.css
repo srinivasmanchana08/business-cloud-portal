@@ -343,9 +343,9 @@ button {
   gap: 2px;
   height: var(--tab-h);
   padding: 0 14px;
-  overflow-x: auto;
+  overflow: visible;
+  /* drop-down lists hang below the bar */
   white-space: nowrap;
-  scrollbar-width: none;
   background: #fff;
   border-bottom: 1px solid var(--line);
   color: var(--text);
@@ -1920,4 +1920,54 @@ button:disabled {
     font-size: 12.5px;
     white-space: nowrap;
   }
+}
+
+/* ---------- Top menu drop-downs (Accounts / Vehicle) ---------- */
+.navmenu {
+  position: relative;
+}
+
+.navmenu .subtab {
+  gap: 6px;
+}
+
+.navmenu-current {
+  font-weight: 700;
+}
+
+.navmenu-list {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(23, 32, 51, 0.16);
+}
+
+.navmenu-item {
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.navmenu-item:hover {
+  background: var(--sky-tint);
+}
+
+.navmenu-item.active {
+  background: var(--sky);
+  color: #fff;
 }
