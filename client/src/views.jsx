@@ -276,15 +276,14 @@ function statementSection(c, selling, companyId, from, to) {
   };
 }
 
-function buildStatement(c, companyId, from, to) {
+// One company: its sales and/or purchases statement.
+function companyBlock(c, companyId, from, to, only) {
   const sections = [true, false]
+    .filter((selling) => only === null || selling === only)
     .map((selling) => statementSection(c, selling, companyId, from, to))
     .filter((s) => s.rows.length || s.payments.length);
   if (!sections.length) return null;
 
-  const rows = sections.flatMap((s) => s.rows);
-  const prefix = (s, label) =>
-    sections.length > 1 ? `${s.title} ${label}` : label;
   const net =
     sections.length > 1
       ? sections.reduce(
@@ -294,14 +293,55 @@ function buildStatement(c, companyId, from, to) {
       : null;
 
   return {
-    statement: {
-      company: c.companyMap[companyId] || "Company",
-      sections,
-      net,
-    },
+    id: companyId,
+    company: c.companyMap[companyId] || "Company",
+    sections,
+    net,
+  };
+}
+
+// Statements of the chosen companies (or of every company).
+function buildStatement(c, ids, from, to, only, ledgerTotals) {
+  const blocks = ids
+    .map((id) => companyBlock(c, id, from, to, only))
+    .filter(Boolean)
+    .sort((a, b) =>
+      a.company.localeCompare(b.company, undefined, { sensitivity: "base" }),
+    );
+  if (!blocks.length) return null;
+
+  const many = blocks.length > 1;
+  const rows = blocks.flatMap((b) =>
+    b.sections.flatMap((s) =>
+      s.rows.map((r) => ({ ...r, company: b.company })),
+    ),
+  );
+
+  // totals for one company: its own summary; for many: the ledger totals
+  let totals = ledgerTotals;
+  if (!many) {
+    const [b] = blocks;
+    const prefix = (s, label) =>
+      b.sections.length > 1 ? `${s.title} ${label}` : label;
+    totals = b.sections.flatMap((s) => [
+      [prefix(s, "Totals"), s.sums.totals, "money"],
+      [prefix(s, "Cutting + Rusum"), s.sums.cutting + s.sums.rusum, "money"],
+      [prefix(s, "Total"), s.sums.total, "money"],
+      ...(s.tds ? [[prefix(s, "TDS"), s.tds, "money"]] : []),
+      [prefix(s, "Payments (incl. TDS)"), s.sums.paid, "money"],
+      [prefix(s, "Balance"), s.sums.balance, "money"],
+      ...(b.net !== null && s === b.sections[b.sections.length - 1]
+        ? [["Net (receive - pay)", b.net, "money"]]
+        : []),
+    ]);
+  }
+
+  return {
+    statement: { blocks },
     // used by the Excel / PDF export
     view: {
       columns: [
+        ...(many ? [col("company", "Company")] : []),
         col("kind", "Type"),
         col("sno", "Sno", "int"),
         col("date", "Date", "date"),
@@ -316,18 +356,8 @@ function buildStatement(c, companyId, from, to) {
         col("total", "Total", "money"),
       ],
       rows,
-      rowKey: (r) => `${r.kind}-${r.id}`,
-      totals: sections.flatMap((s) => [
-        [prefix(s, "Totals"), s.sums.totals, "money"],
-        [prefix(s, "Cutting + Rusum"), s.sums.cutting + s.sums.rusum, "money"],
-        [prefix(s, "Total"), s.sums.total, "money"],
-        ...(s.tds ? [[prefix(s, "TDS"), s.tds, "money"]] : []),
-        [prefix(s, "Payments (incl. TDS)"), s.sums.paid, "money"],
-        [prefix(s, "Balance"), s.sums.balance, "money"],
-        ...(net !== null && s === sections[sections.length - 1]
-          ? [["Net (receive - pay)", net, "money"]]
-          : []),
-      ]),
+      rowKey: (r) => `${r.company}-${r.kind}-${r.id}`,
+      totals,
     },
   };
 }
@@ -479,8 +509,26 @@ export function ledgerView(c) {
     sort: c.lSort,
     onSort: c.sortL,
     filters: [
-      filter("Supplier", "select", supplier, setSupplier, c.supplierChoices),
-      filter("Customer", "select", customer, setCustomer, c.customerChoices),
+      {
+        ...filter(
+          "Supplier",
+          "select",
+          supplier,
+          setSupplier,
+          c.supplierChoices,
+        ),
+        placeholder: "Select supplier",
+      },
+      {
+        ...filter(
+          "Customer",
+          "select",
+          customer,
+          setCustomer,
+          c.customerChoices,
+        ),
+        placeholder: "Select customer",
+      },
       filter(
         "Type",
         "select",
@@ -502,10 +550,21 @@ export function ledgerView(c) {
         : "",
   };
 
-  // one company picked: show its statement (bills, cutting, rusum, TDS, balance)
-  const single = [...new Set(picked)];
-  const found =
-    single.length === 1 ? buildStatement(c, single[0], from, to) : null;
+  // statements: the picked companies, or every company when none is picked
+  const ids = picked.length
+    ? [...new Set(picked)]
+    : [
+        ...new Set(
+          [...c.sales, ...c.purchases, ...c.payments].map((r) => r.company_id),
+        ),
+      ].filter((id) => c.matches(c.companyMap[id] || ""));
+  const only =
+    type === "Sale" || type === "Received"
+      ? true
+      : type === "Purchase" || type === "Paid"
+        ? false
+        : null;
+  const found = buildStatement(c, ids, from, to, only, totals);
   return found ? { ...view, ...found.view, statement: found.statement } : view;
 }
 

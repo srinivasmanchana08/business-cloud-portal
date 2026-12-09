@@ -2080,3 +2080,9 @@ button:disabled {
     width: 100%;
   }
 }
+
+.stmt-block {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}

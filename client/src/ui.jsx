@@ -63,79 +63,65 @@ export function Filters({ filters, onClear }) {
 
   return (
     <div className="filter-wrap">
-      {/* small screens: filters hide behind this button so the table gets the space */}
-      <button
-        type="button"
-        className="secondary filter-toggle"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-      >
-        <SlidersHorizontal size={15} />
-        Filters
-        {count > 0 && <b className="filter-count">{count}</b>}
-      </button>
-      <div className={`filter-bar${open ? " open" : ""}`}>
-        {filters.map((f) => (
-          <label
-            key={f.label}
-            className={f.type === "check" ? "check-filter" : ""}
-          >
-            {f.type === "check" ? (
-              <span
-                title={f.label}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={f.value}
-                  onChange={(e) => f.set(e.target.checked)}
-                  style={{ marginRight: "5px" }}
-                />
-                <AlertTriangle
-                  size={16}
-                  color={f.value ? "#d98a00" : "#8296aa"}
-                />
-              </span>
-            ) : (
-              <>
-                {f.label}
-                {f.type === "select" ? (
-                  <select
-                    value={f.value}
-                    onChange={(e) => f.set(e.target.value)}
-                  >
+    {/* small screens: filters hide behind this button so the table gets the space */}
+    <button
+      type="button"
+      className="secondary filter-toggle"
+      onClick={() => setOpen((o) => !o)}
+      aria-expanded={open}
+    >
+      <SlidersHorizontal size={15} />
+      Filters
+      {count > 0 && <b className="filter-count">{count}</b>}
+    </button>
+    <div className={`filter-bar${open ? " open" : ""}`}>
+      {filters.map((f) => (
+        <label key={f.label} className={f.type === 'check' ? 'check-filter' : ''}>
+          {f.type === "check" ? (
+            <span title={f.label} style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={f.value}
+                onChange={(e) => f.set(e.target.checked)}
+                style={{ marginRight: '5px' }}
+              />
+              <AlertTriangle size={16} color={f.value ? "#d98a00" : "#8296aa"} />
+            </span>
+          ) : (
+            <>
+              {f.label}
+              {f.type === "select" ? (
+                <select value={f.value} onChange={(e) => f.set(e.target.value)}>
+                  {f.placeholder ? (
+                    <option value="" disabled hidden>
+                      {f.placeholder}
+                    </option>
+                  ) : (
                     <option value="">All</option>
-                    {f.options.map(([value, text]) => (
-                      <option key={value} value={value}>
-                        {text}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    type="date"
-                    value={f.value}
-                    onChange={(e) => f.set(e.target.value)}
-                  />
-                )}
-              </>
-            )}
-          </label>
-        ))}
-        {active && (
-          <button
-            type="button"
-            className="secondary clear-filters"
-            onClick={onClear}
-          >
-            <X size={13} /> Clear
-          </button>
-        )}
-      </div>
+                  )}
+                  {f.options.map(([value, text]) => (
+                    <option key={value} value={value}>
+                      {text}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="date"
+                  value={f.value}
+                  onChange={(e) => f.set(e.target.value)}
+                />
+              )}
+            </>
+          )}
+        </label>
+      ))}
+      {active && (
+        <button type="button" className="secondary clear-filters" onClick={onClear}>
+          <X size={13} /> Clear
+        </button>
+      )}
+    </div>
     </div>
   );
 }
@@ -153,9 +139,7 @@ function SortHead({ column, sort, onSort }) {
       <button
         type="button"
         className={`sort-btn ${active ? "active" : ""}`}
-        onClick={() =>
-          onSort(column.key, isNumber(column.kind) ? "desc" : "asc")
-        }
+        onClick={() => onSort(column.key, isNumber(column.kind) ? "desc" : "asc")}
       >
         {column.label}
         <Icon size={11} className={active ? "" : "sort-idle"} />
@@ -224,44 +208,44 @@ export function TablePanel({
       {view.statement ? (
         <Statement data={view.statement} />
       ) : (
-        <div className="table-wrap">
-          <table className="summary-table">
-            <thead>
-              <tr>
-                {columns.map((c) => (
-                  <SortHead
-                    key={c.key}
-                    column={c}
-                    sort={view.sort}
-                    onSort={view.onSort}
-                  />
-                ))}
-                {actions && <th>Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={view.rowKey ? view.rowKey(row) : row.id}>
-                  {columns.map((c) => (
-                    <td key={c.key} className={isNumber(c.kind) ? "num" : ""}>
-                      {c.render
-                        ? c.render(row)
-                        : formatValue(c.value(row), c.kind)}
-                    </td>
-                  ))}
-                  {actions && <td>{actions(row)}</td>}
-                </tr>
+      <div className="table-wrap">
+        <table className="summary-table">
+          <thead>
+            <tr>
+              {columns.map((c) => (
+                <SortHead
+                  key={c.key}
+                  column={c}
+                  sort={view.sort}
+                  onSort={view.onSort}
+                />
               ))}
-            </tbody>
-          </table>
+              {actions && <th>Actions</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={view.rowKey ? view.rowKey(row) : row.id}>
+                {columns.map((c) => (
+                  <td key={c.key} className={isNumber(c.kind) ? "num" : ""}>
+                    {c.render
+                      ? c.render(row)
+                      : formatValue(c.value(row), c.kind)}
+                  </td>
+                ))}
+                {actions && <td>{actions(row)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
 
-          {!rows.length && !loading && (
-            <p className="muted pad">No records found.</p>
-          )}
-        </div>
+        {!rows.length && !loading && (
+          <p className="muted pad">No records found.</p>
+        )}
+      </div>
       )}
 
-      {totals.length > 0 && !view.statement && (
+      {totals.length > 0 && !(view.statement?.blocks.length === 1) && (
         <div className="totals-bar one-line">
           <span className="totals-label">Totals</span>
           <div className="totals-items">
@@ -343,7 +327,12 @@ const FIELDS = {
     ["unload_date", "Unload date", "date"],
     ["unload_quantity", "Unload quantity (qtl)", "number"],
     ["rejected_quantity", "Rejected quantity (qtl)", "number"],
-    ["rejected_reason", "Rejected reason / resold to", "text", { wide: true }],
+    [
+      "rejected_reason",
+      "Rejected reason / resold to",
+      "text",
+      { wide: true },
+    ],
     ["payment_due_date", "Payment due date", "date"],
     ["notes", "Notes", "text", { wide: true }],
   ],
@@ -472,38 +461,38 @@ export function RecordModal({
               ) : null;
             }
             return (
-              <label key={name} className={extra.wide ? "wide" : ""}>
-                {label}
-                {type === "select" || type === "company" ? (
-                  <select
-                    value={form[name]}
-                    required={extra.required}
-                    onChange={(e) => change(name, e.target.value)}
-                  >
-                    {type === "company" && <option value="">Select…</option>}
-                    {type === "company"
-                      ? choices.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))
-                      : extra.options.map((o) => (
-                          <option key={o} value={o}>
-                            {o}
-                          </option>
-                        ))}
-                  </select>
-                ) : (
-                  <input
-                    type={type}
-                    value={form[name]}
-                    required={extra.required}
-                    step={type === "number" ? "any" : undefined}
-                    min={type === "number" ? (extra.min ?? 0) : undefined}
-                    onChange={(e) => change(name, e.target.value)}
-                  />
-                )}
-              </label>
+            <label key={name} className={extra.wide ? "wide" : ""}>
+              {label}
+              {type === "select" || type === "company" ? (
+                <select
+                  value={form[name]}
+                  required={extra.required}
+                  onChange={(e) => change(name, e.target.value)}
+                >
+                  {type === "company" && <option value="">Select…</option>}
+                  {type === "company"
+                    ? choices.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))
+                    : extra.options.map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                </select>
+              ) : (
+                <input
+                  type={type}
+                  value={form[name]}
+                  required={extra.required}
+                  step={type === "number" ? "any" : undefined}
+                  min={type === "number" ? (extra.min ?? 0) : undefined}
+                  onChange={(e) => change(name, e.target.value)}
+                />
+              )}
+            </label>
             );
           })}
           {rejectedOn && (
@@ -635,13 +624,7 @@ export function UnloadModal({ sale, today, busy, error, onSave, onClose }) {
   );
 }
 
-export function DuplicatesModal({
-  groups,
-  describe,
-  canDelete,
-  onDelete,
-  onClose,
-}) {
+export function DuplicatesModal({ groups, describe, canDelete, onDelete, onClose }) {
   return (
     <Modal title="Possible duplicates" onClose={onClose}>
       {!groups.length && <p className="muted pad">No duplicates found.</p>}
@@ -734,11 +717,11 @@ export function NavMenu({ label, items, onPick, current }) {
 // Company statement: bills on the left, payments on the right
 // =====================================================
 
-function Statement({ data }) {
+function StatementBlock({ data }) {
   const dash = (v, fmt) => (v ? fmt(v) : "-");
 
   return (
-    <div className="statement">
+    <div className="stmt-block">
       {data.sections.map((sec) => (
         <section className="stmt-card" key={sec.title}>
           <h4>
@@ -869,6 +852,16 @@ function Statement({ data }) {
           <small>{data.net < 0 ? "we pay" : "we receive"}</small>
         </div>
       )}
+    </div>
+  );
+}
+
+function Statement({ data }) {
+  return (
+    <div className="statement">
+      {data.blocks.map((block) => (
+        <StatementBlock key={block.id} data={block} />
+      ))}
     </div>
   );
 }

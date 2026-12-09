@@ -1237,6 +1237,32 @@ export default function App() {
     [companyOptions],
   );
 
+  // Ledger always shows one company: pick the first one that has entries
+  useEffect(() => {
+    if (page !== LEDGER || lSupplier || lCustomer) return;
+    if (!salesList.loaded && !purchasesList.loaded) return;
+    const used = new Set(
+      [...salesList.items, ...purchasesList.items, ...paymentsList.items].map(
+        (r) => r.company_id,
+      ),
+    );
+    const first = companyOptions.find((co) => used.has(co.id));
+    if (!first) return;
+    if (first.company_type === "Customer") setLCustomer(first.id);
+    else setLSupplier(first.id);
+  }, [
+    page,
+    biz,
+    lSupplier,
+    lCustomer,
+    companyOptions,
+    salesList.loaded,
+    purchasesList.loaded,
+    salesList.items,
+    purchasesList.items,
+    paymentsList.items,
+  ]);
+
   const dateKey = DATE_KEY[page];
   const hasFilters = Boolean(dateKey);
 
@@ -1474,9 +1500,7 @@ export default function App() {
         r.s ? r.sales.reduce((t, x) => t + Number(x.quantity || 0), 0) : null,
       srate: (r) => (r.s ? Number(r.s.rate || 0) : null),
       stotal: (r) =>
-        r.s
-          ? r.sales.reduce((t, x) => t + Number(x.gross_total || 0), 0)
-          : null,
+        r.s ? r.sales.reduce((t, x) => t + Number(x.gross_total || 0), 0) : null,
       days: (r) => (r.s ? (alloc.sales[r.s.id]?.days ?? null) : null),
       rent: (r) => (r.p ? r.rent : null),
       margin: (r) => r.margin,
@@ -1638,9 +1662,9 @@ export default function App() {
         let match = byVoucher[normVehicle(s.purchase_reference)];
         if (!match) {
           const candidates = vehicleCandidates(
-            byVehicle[normVehicle(s.vehicle_number)] || [],
-            s,
-          );
+          byVehicle[normVehicle(s.vehicle_number)] || [],
+          s,
+        );
           match = candidates.find((p) => !p._sales.length) || candidates[0];
         }
         if (match) match._sales.push(s);
@@ -2102,8 +2126,21 @@ export default function App() {
     byCreated,
     lSort,
     sortL,
-    lSupplier: [lSupplier, setLSupplier],
-    lCustomer: [lCustomer, setLCustomer],
+    // choosing a supplier clears the customer and the other way round
+    lSupplier: [
+      lSupplier,
+      (v) => {
+        setLSupplier(v);
+        if (v) setLCustomer("");
+      },
+    ],
+    lCustomer: [
+      lCustomer,
+      (v) => {
+        setLCustomer(v);
+        if (v) setLSupplier("");
+      },
+    ],
     supplierChoices: suppliers.map((c) => [c.id, c.name]),
     customerChoices: customers.map((c) => [c.id, c.name]),
     lType: [lType, setLType],
