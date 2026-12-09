@@ -1971,3 +1971,112 @@ button:disabled {
   background: var(--sky);
   color: #fff;
 }
+
+/* ---------- Company statement (Ledger, one company) ---------- */
+.statement {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 2px 2px 8px;
+}
+
+.stmt-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.stmt-card h4 {
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--navy, #172033);
+  color: #fff;
+  font-size: 14px;
+}
+
+.stmt-card h4 span {
+  margin-left: 8px;
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+.stmt-body {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 10px;
+}
+
+.stmt-bills {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.stmt-pay {
+  flex: 0 0 250px;
+}
+
+.stmt-table tfoot td {
+  font-weight: 700;
+  background: var(--sky-tint, #eef6fb);
+}
+
+.stmt-tds td {
+  font-weight: 700;
+}
+
+.stmt-sum {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 36px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.stmt-sum div,
+.stmt-net {
+  display: flex;
+  flex-direction: column;
+}
+
+.stmt-sum span,
+.stmt-net span,
+.stmt-net small {
+  font-size: 11px;
+  color: #6b7a90;
+}
+
+.stmt-sum b,
+.stmt-net b {
+  font-size: 15px;
+}
+
+.stmt-sum .due b,
+.stmt-net b.due {
+  color: #d64545;
+}
+
+.stmt-net {
+  align-self: flex-end;
+  align-items: flex-end;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+@media (max-width: 860px) {
+  .stmt-body {
+    flex-direction: column;
+  }
+
+  .stmt-pay {
+    flex: none;
+    width: 100%;
+  }
+}

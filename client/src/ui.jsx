@@ -221,43 +221,47 @@ export function TablePanel({
         </div>
       </div>
 
-      <div className="table-wrap">
-        <table className="summary-table">
-          <thead>
-            <tr>
-              {columns.map((c) => (
-                <SortHead
-                  key={c.key}
-                  column={c}
-                  sort={view.sort}
-                  onSort={view.onSort}
-                />
-              ))}
-              {actions && <th>Actions</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={view.rowKey ? view.rowKey(row) : row.id}>
+      {view.statement ? (
+        <Statement data={view.statement} />
+      ) : (
+        <div className="table-wrap">
+          <table className="summary-table">
+            <thead>
+              <tr>
                 {columns.map((c) => (
-                  <td key={c.key} className={isNumber(c.kind) ? "num" : ""}>
-                    {c.render
-                      ? c.render(row)
-                      : formatValue(c.value(row), c.kind)}
-                  </td>
+                  <SortHead
+                    key={c.key}
+                    column={c}
+                    sort={view.sort}
+                    onSort={view.onSort}
+                  />
                 ))}
-                {actions && <td>{actions(row)}</td>}
+                {actions && <th>Actions</th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={view.rowKey ? view.rowKey(row) : row.id}>
+                  {columns.map((c) => (
+                    <td key={c.key} className={isNumber(c.kind) ? "num" : ""}>
+                      {c.render
+                        ? c.render(row)
+                        : formatValue(c.value(row), c.kind)}
+                    </td>
+                  ))}
+                  {actions && <td>{actions(row)}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
 
-        {!rows.length && !loading && (
-          <p className="muted pad">No records found.</p>
-        )}
-      </div>
+          {!rows.length && !loading && (
+            <p className="muted pad">No records found.</p>
+          )}
+        </div>
+      )}
 
-      {totals.length > 0 && (
+      {totals.length > 0 && !view.statement && (
         <div className="totals-bar one-line">
           <span className="totals-label">Totals</span>
           <div className="totals-items">
@@ -321,6 +325,8 @@ const FIELDS = {
     ["quantity", "Quantity (qtl)", "number"],
     ["rate", "Rate", "number"],
     ["purchase_total", "Total", "number", { total: true }],
+    ["cutting_grams", "Cutting (grams per qtl)", "number"],
+    ["rusum", "Rusum (per vehicle)", "number"],
     ["notes", "Notes", "text", { wide: true }],
   ],
   Sales: [
@@ -331,6 +337,8 @@ const FIELDS = {
     ["quantity", "Quantity (qtl)", "number"],
     ["rate", "Rate", "number"],
     ["gross_total", "Total", "number", { total: true }],
+    ["cutting_grams", "Cutting (grams per qtl)", "number"],
+    ["rusum", "Rusum (per vehicle)", "number"],
     ["purchase_reference", "Purchase voucher no.", "text"],
     ["unload_date", "Unload date", "date"],
     ["unload_quantity", "Unload quantity (qtl)", "number"],
@@ -716,6 +724,149 @@ export function NavMenu({ label, items, onPick, current }) {
               {item.label}
             </button>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// =====================================================
+// Company statement: bills on the left, payments on the right
+// =====================================================
+
+function Statement({ data }) {
+  const dash = (v, fmt) => (v ? fmt(v) : "-");
+
+  return (
+    <div className="statement">
+      {data.sections.map((sec) => (
+        <section className="stmt-card" key={sec.title}>
+          <h4>
+            {data.company} <span>{sec.selling ? "Sales" : "Purchases"}</span>
+          </h4>
+
+          <div className="stmt-body">
+            <div className="stmt-bills">
+              <table className="summary-table stmt-table">
+                <thead>
+                  <tr>
+                    <th>Sno</th>
+                    <th>Date</th>
+                    <th>Vehicle number</th>
+                    <th className="num">Quantity</th>
+                    <th className="num">Unload qty</th>
+                    <th className="num">Rate</th>
+                    <th className="num">Totals</th>
+                    <th>Cutting</th>
+                    <th className="num">Cutting amount</th>
+                    <th className="num">Rusum</th>
+                    <th className="num">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sec.rows.map((r) => (
+                    <tr key={r.id}>
+                      <td>{r.sno}</td>
+                      <td>{showDate(r.date)}</td>
+                      <td>{r.vehicle || "—"}</td>
+                      <td className="num">{qty(r.quantity)}</td>
+                      <td className="num">
+                        {r.unload === null ? "—" : qty(r.unload)}
+                      </td>
+                      <td className="num">{money(r.rate)}</td>
+                      <td className="num">{money(r.totals)}</td>
+                      <td>{r.cuttingText}</td>
+                      <td className="num">{dash(r.cutting, money)}</td>
+                      <td className="num">{dash(r.rusum, money)}</td>
+                      <td className="num">{money(r.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td colSpan={3}>Total</td>
+                    <td className="num">{qty(sec.sums.quantity)}</td>
+                    <td className="num">
+                      {sec.selling ? qty(sec.sums.unload) : "—"}
+                    </td>
+                    <td />
+                    <td className="num">{money(sec.sums.totals)}</td>
+                    <td />
+                    <td className="num">{money(sec.sums.cutting)}</td>
+                    <td className="num">{money(sec.sums.rusum)}</td>
+                    <td className="num">{money(sec.sums.total)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <div className="stmt-pay">
+              <table className="summary-table stmt-table">
+                <thead>
+                  <tr>
+                    <th colSpan={2}>Payments</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sec.payments.map((p) => (
+                    <tr key={p.id}>
+                      <td>{showDate(p.date)}</td>
+                      <td className="num">{money(p.amount)}</td>
+                    </tr>
+                  ))}
+                  {sec.tds > 0 && (
+                    <tr className="stmt-tds">
+                      <td>TDS</td>
+                      <td className="num">{money(sec.tds)}</td>
+                    </tr>
+                  )}
+                  {!sec.payments.length && !sec.tds && (
+                    <tr>
+                      <td colSpan={2} className="muted">
+                        No payments
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td>Total</td>
+                    <td className="num">{money(sec.sums.paid)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+
+          <div className="stmt-sum">
+            <div>
+              <span>Total</span>
+              <b>{money(sec.sums.total)}</b>
+            </div>
+            <div>
+              <span>Payments</span>
+              <b>{money(sec.sums.paid)}</b>
+            </div>
+            <div className={sec.sums.balance > 0 ? "due" : ""}>
+              <span>
+                Balance{" "}
+                {sec.sums.balance > 0
+                  ? sec.selling
+                    ? "(to receive)"
+                    : "(to pay)"
+                  : ""}
+              </span>
+              <b>{money(sec.sums.balance)}</b>
+            </div>
+          </div>
+        </section>
+      ))}
+
+      {data.net !== null && (
+        <div className="stmt-net">
+          <span>Net (receive - pay)</span>
+          <b className={data.net < 0 ? "due" : ""}>{money(data.net)}</b>
+          <small>{data.net < 0 ? "we pay" : "we receive"}</small>
         </div>
       )}
     </div>

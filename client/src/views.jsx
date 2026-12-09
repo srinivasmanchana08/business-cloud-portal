@@ -187,6 +187,151 @@ export function recordView(c) {
 // Ledger
 // =====================================================
 
+// =====================================================
+// Company statement (ledger of one company, like the Excel sheet)
+// =====================================================
+
+const TDS_LIMIT = 5000000; // 50 lakh
+const TDS_RATE = 0.001; // 0.1 %
+
+const cuttingLabel = (grams) =>
+  !grams
+    ? ""
+    : grams >= 1000
+      ? `${grams / 1000} KG Cutting`
+      : `${grams} Grms Cutting`;
+
+// One side (sales or purchases) of one company.
+function statementSection(c, selling, companyId, from, to) {
+  const inRange = (d) => (!from || day(d) >= from) && (!to || day(d) <= to);
+
+  const bills = (selling ? c.sales : c.purchases)
+    .filter((b) => b.company_id === companyId && inRange(b.entry_date))
+    .sort((a, b) => day(a.entry_date).localeCompare(day(b.entry_date)));
+
+  const rows = bills.map((b, i) => {
+    const rate = num(b.rate);
+    const quantity = num(b.quantity);
+    const unloaded = selling && num(b.unload_quantity) > 0;
+    const billed = unloaded ? num(b.unload_quantity) : quantity;
+    // sales are billed on the unloaded quantity once it is known
+    const totals = unloaded
+      ? Math.round(billed * rate * 100) / 100
+      : num(selling ? b.gross_total : b.purchase_total);
+    const grams = num(b.cutting_grams);
+    const cutting =
+      grams > 0 ? Math.round(((billed * grams) / 1000) * (rate / 100)) : 0;
+    const rusum = num(b.rusum);
+
+    return {
+      id: b.id,
+      kind: selling ? "Sale" : "Purchase",
+      sno: i + 1,
+      date: b.entry_date,
+      vehicle: b.vehicle_number || "",
+      quantity,
+      unload: selling ? num(b.unload_quantity) : null,
+      rate,
+      totals,
+      cuttingText: cuttingLabel(grams),
+      cutting,
+      rusum,
+      total: totals - cutting - rusum,
+    };
+  });
+
+  const payments = c.payments
+    .filter(
+      (p) =>
+        p.company_id === companyId &&
+        p.direction === (selling ? "received" : "paid") &&
+        inRange(p.payment_date),
+    )
+    .sort((a, b) => day(a.payment_date).localeCompare(day(b.payment_date)))
+    .map((p) => ({ id: p.id, date: p.payment_date, amount: num(p.amount) }));
+
+  const grossTotal = sum(rows, (r) => r.totals);
+  // TDS: 0.1 % of everything above 50 lakh, rounded up
+  const tds =
+    grossTotal > TDS_LIMIT ? Math.ceil((grossTotal - TDS_LIMIT) * TDS_RATE) : 0;
+  const paid = sum(payments, (p) => p.amount) + tds; // TDS counts as settled
+  const total = sum(rows, (r) => r.total);
+
+  return {
+    title: selling ? "Sales" : "Purchases",
+    selling,
+    rows,
+    payments,
+    tds,
+    sums: {
+      quantity: sum(rows, (r) => r.quantity),
+      unload: sum(rows, (r) => r.unload),
+      totals: grossTotal,
+      cutting: sum(rows, (r) => r.cutting),
+      rusum: sum(rows, (r) => r.rusum),
+      total,
+      paid,
+      balance: total - paid,
+    },
+  };
+}
+
+function buildStatement(c, companyId, from, to) {
+  const sections = [true, false]
+    .map((selling) => statementSection(c, selling, companyId, from, to))
+    .filter((s) => s.rows.length || s.payments.length);
+  if (!sections.length) return null;
+
+  const rows = sections.flatMap((s) => s.rows);
+  const prefix = (s, label) =>
+    sections.length > 1 ? `${s.title} ${label}` : label;
+  const net =
+    sections.length > 1
+      ? sections.reduce(
+          (t, s) => t + (s.selling ? s.sums.balance : -s.sums.balance),
+          0,
+        )
+      : null;
+
+  return {
+    statement: {
+      company: c.companyMap[companyId] || "Company",
+      sections,
+      net,
+    },
+    // used by the Excel / PDF export
+    view: {
+      columns: [
+        col("kind", "Type"),
+        col("sno", "Sno", "int"),
+        col("date", "Date", "date"),
+        col("vehicle", "Vehicle number"),
+        col("quantity", "Quantity", "qty"),
+        col("unload", "Unload qty", "qty"),
+        col("rate", "Rate", "money"),
+        col("totals", "Totals", "money"),
+        col("cuttingText", "Cutting"),
+        col("cutting", "Cutting amount", "money"),
+        col("rusum", "Rusum", "money"),
+        col("total", "Total", "money"),
+      ],
+      rows,
+      rowKey: (r) => `${r.kind}-${r.id}`,
+      totals: sections.flatMap((s) => [
+        [prefix(s, "Totals"), s.sums.totals, "money"],
+        [prefix(s, "Cutting + Rusum"), s.sums.cutting + s.sums.rusum, "money"],
+        [prefix(s, "Total"), s.sums.total, "money"],
+        ...(s.tds ? [[prefix(s, "TDS"), s.tds, "money"]] : []),
+        [prefix(s, "Payments (incl. TDS)"), s.sums.paid, "money"],
+        [prefix(s, "Balance"), s.sums.balance, "money"],
+        ...(net !== null && s === sections[sections.length - 1]
+          ? [["Net (receive - pay)", net, "money"]]
+          : []),
+      ]),
+    },
+  };
+}
+
 export function ledgerView(c) {
   const [supplier, setSupplier] = c.lSupplier;
   const [customer, setCustomer] = c.lCustomer;
@@ -315,7 +460,7 @@ export function ledgerView(c) {
     totals = hasSell ? sellItems : buyItems;
   }
 
-  return {
+  const view = {
     columns: [
       col("date", "Date", "date"),
       col("type", "Type", null, null, (r) => (
@@ -356,6 +501,12 @@ export function ledgerView(c) {
         ? c.companyMap[picked[0]]
         : "",
   };
+
+  // one company picked: show its statement (bills, cutting, rusum, TDS, balance)
+  const single = [...new Set(picked)];
+  const found =
+    single.length === 1 ? buildStatement(c, single[0], from, to) : null;
+  return found ? { ...view, ...found.view, statement: found.statement } : view;
 }
 
 // =====================================================
