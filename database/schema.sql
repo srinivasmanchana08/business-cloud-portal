@@ -9,7 +9,7 @@ create extension if not exists pgcrypto;
 
 create table if not exists public.companies (
   id uuid primary key default gen_random_uuid(),
-  name text not null unique,
+  name text not null,
   company_type text not null default 'Both' check (company_type in ('Customer','Supplier','Both')),
   credit_days integer not null default 0 check (credit_days >= 0),
   phone text,
@@ -29,6 +29,8 @@ create table if not exists public.purchases (
   quantity numeric(14,3) not null default 0,
   rate numeric(14,2) not null default 0,
   purchase_total numeric(14,2) not null default 0,
+  cutting_grams numeric(10,2) not null default 0,
+  rusum numeric(14,2) not null default 0,
   seller text,
   notes text,
   created_at timestamptz not null default now()
@@ -43,8 +45,12 @@ create table if not exists public.sales (
   quantity numeric(14,3) not null default 0,
   rate numeric(14,2) not null default 0,
   gross_total numeric(14,2) not null default 0,
+  cutting_grams numeric(10,2) not null default 0,
+  rusum numeric(14,2) not null default 0,
   unload_date date,
   unload_quantity numeric(14,3) not null default 0,
+  rejected_quantity numeric(14,3) not null default 0,
+  rejected_reason text,
   payment_due_date date,
   purchase_reference text,
   notes text,
@@ -91,6 +97,14 @@ create table if not exists public.purchase_orders (
   created_at timestamptz not null default now()
 );
 
+alter table public.sales add column if not exists rejected_quantity numeric(14,3) not null default 0;
+alter table public.sales add column if not exists rejected_reason text;
+
+alter table public.purchases add column if not exists cutting_grams numeric(10,2) not null default 0;
+alter table public.purchases add column if not exists rusum numeric(14,2) not null default 0;
+alter table public.sales add column if not exists cutting_grams numeric(10,2) not null default 0;
+alter table public.sales add column if not exists rusum numeric(14,2) not null default 0;
+
 -- ---------- ownership column (the API sets owner_id from the signed-in user) ----------
 
 alter table public.companies       add column if not exists owner_id uuid references auth.users(id) default auth.uid();
@@ -101,8 +115,10 @@ alter table public.vehicle_rents   add column if not exists owner_id uuid refere
 alter table public.purchase_orders add column if not exists owner_id uuid references auth.users(id) default auth.uid();
 
 -- ---------- businesses: DDGS and Maize and Turmeric ----------
--- Existing rows become "DDGS". Companies stay shared by both businesses.
+-- Businesses: DDGS, Maize, Turmeric, Paddy. Every business has its own list of
+-- companies (the same name can exist in more than one business).
 
+alter table public.companies       add column if not exists business text not null default 'DDGS';
 alter table public.purchases       add column if not exists business text not null default 'DDGS';
 alter table public.sales           add column if not exists business text not null default 'DDGS';
 alter table public.payments        add column if not exists business text not null default 'DDGS';
@@ -112,14 +128,16 @@ alter table public.purchase_orders add column if not exists business text not nu
 do $$
 declare t text;
 begin
-  foreach t in array array['purchases','sales','payments','vehicle_rents','purchase_orders'] loop
+  foreach t in array array['companies','purchases','sales','payments','vehicle_rents','purchase_orders'] loop
     execute format('alter table public.%I drop constraint if exists %I', t, t || '_business_check');
-    execute format('alter table public.%I add constraint %I check (business in (''DDGS'', ''Maize and Turmeric''))', t, t || '_business_check');
+    execute format('alter table public.%I add constraint %I check (business in (''DDGS'', ''Maize'', ''Turmeric'', ''Paddy''))', t, t || '_business_check');
     execute format('create index if not exists %I on public.%I(business)', t || '_business_idx', t);
   end loop;
 end $$;
 
 -- ---------- indexes ----------
+
+create unique index if not exists companies_name_business_key on public.companies(name, business);
 
 create index if not exists purchases_company_idx       on public.purchases(company_id);
 create index if not exists sales_company_idx           on public.sales(company_id);

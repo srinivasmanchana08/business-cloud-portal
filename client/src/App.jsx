@@ -168,32 +168,22 @@ const clearActive = () => {
 
 const nav = [
   ["Dashboard", LayoutDashboard],
-  ["Companies", Building2],
   [USERS, UsersIcon],
 ];
 
-const folders = [
-  {
-    name: "DDGS",
-    items: [
-      ["Purchases", ShoppingCart],
-      ["Sales", Receipt],
-      ["Payments", Wallet],
-      ["Vehicle Rent", Banknote],
-      ["Orders", ClipboardList],
-    ],
-  },
-  {
-    name: "Maize and Turmeric",
-    items: [
-      ["Purchases", ShoppingCart],
-      ["Sales", Receipt],
-      ["Payments", Wallet],
-      ["Vehicle Rent", Banknote],
-      ["Orders", ClipboardList],
-    ],
-  },
-];
+// Every business is its own folder, with its own companies and records.
+const BUSINESS_NAMES = ["DDGS", "Maize", "Turmeric", "Paddy"];
+const folders = BUSINESS_NAMES.map((name) => ({
+  name,
+  items: [
+    ["Companies", Building2],
+    ["Purchases", ShoppingCart],
+    ["Sales", Receipt],
+    ["Payments", Wallet],
+    ["Vehicle Rent", Banknote],
+    ["Orders", ClipboardList],
+  ],
+}));
 
 function getRole(session) {
   try {
@@ -1137,7 +1127,8 @@ export default function App() {
     (force = false) => {
       if (!session) return;
       dispatch(fetchStats({ api, force, business: biz }));
-      dispatch(fetchList({ api, page: "Companies", force }));
+      if (biz)
+        dispatch(fetchList({ api, page: "Companies", force, business: biz }));
 
       if (page === TRACK || page === TRIPS || page === RATES) {
         allowedLists(["Purchases", "Sales", "Payments", "Rents"]).forEach((p) =>
@@ -1215,10 +1206,17 @@ export default function App() {
   // 10. FILTER + SORT
   // ===================================================
 
-  const companyMap = useMemo(
-    () => Object.fromEntries(companies.map((c) => [c.id, c.name])),
-    [companies],
-  );
+  const cachedBusinesses = useSelector((s) => s.data.cache);
+  const companyMap = useMemo(() => {
+    const all = [...companies];
+    // dashboard (no business open): names from every business
+    if (!biz) {
+      Object.values(cachedBusinesses).forEach((entry) =>
+        all.push(...(entry.lists?.Companies?.items || [])),
+      );
+    }
+    return Object.fromEntries(all.map((c) => [c.id, c.name]));
+  }, [companies, cachedBusinesses, biz]);
 
   const companyOptions = useMemo(
     () =>
@@ -1500,7 +1498,9 @@ export default function App() {
         r.s ? r.sales.reduce((t, x) => t + Number(x.quantity || 0), 0) : null,
       srate: (r) => (r.s ? Number(r.s.rate || 0) : null),
       stotal: (r) =>
-        r.s ? r.sales.reduce((t, x) => t + Number(x.gross_total || 0), 0) : null,
+        r.s
+          ? r.sales.reduce((t, x) => t + Number(x.gross_total || 0), 0)
+          : null,
       days: (r) => (r.s ? (alloc.sales[r.s.id]?.days ?? null) : null),
       rent: (r) => (r.p ? r.rent : null),
       margin: (r) => r.margin,
@@ -1662,9 +1662,9 @@ export default function App() {
         let match = byVoucher[normVehicle(s.purchase_reference)];
         if (!match) {
           const candidates = vehicleCandidates(
-          byVehicle[normVehicle(s.vehicle_number)] || [],
-          s,
-        );
+            byVehicle[normVehicle(s.vehicle_number)] || [],
+            s,
+          );
           match = candidates.find((p) => !p._sales.length) || candidates[0];
         }
         if (match) match._sales.push(s);

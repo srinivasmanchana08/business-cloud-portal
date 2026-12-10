@@ -205,7 +205,7 @@ const ownRows = (query, req) =>
   isOwner(req) ? query : query.eq("owner_id", req.user.id);
 
 // Businesses shown as folders in the sidebar.
-const BUSINESSES = ["DDGS", "Maize and Turmeric"];
+const BUSINESSES = ["DDGS", "Maize", "Turmeric", "Paddy"];
 
 // ==========================================
 // 5. DATABASE RESOURCE CONFIGURATION
@@ -214,6 +214,7 @@ const BUSINESSES = ["DDGS", "Maize and Turmeric"];
 const resources = {
   companies: {
     table: "companies",
+    scoped: true, // each business has its own list of companies
     fields: [
       "name",
       "company_type",
@@ -771,7 +772,14 @@ app.get("/api/dashboard", async (req, res) => {
 // Everything the app needs right after sign-in, in ONE request (and gzipped):
 // companies, every list of every business, and the dashboard totals.
 // Lists an account may not read are simply left out.
-const BOOT_LISTS = ["purchases", "sales", "payments", "rents", "orders"];
+const BOOT_LISTS = [
+  "companies",
+  "purchases",
+  "sales",
+  "payments",
+  "rents",
+  "orders",
+];
 
 const canReadList = (req, key) => {
   const { ownerOnly, viewerCanRead } = resources[key];
@@ -788,31 +796,25 @@ app.get("/api/bootstrap", async (req, res) => {
     const db = req.supabase;
     const keys = BOOT_LISTS.filter((key) => canReadList(req, key));
 
-    const [companies, perBusiness] = await Promise.all([
-      listQuery(db, "companies"),
-      Promise.all(
-        BUSINESSES.map(async (business) => {
-          const [stats, ...lists] = await Promise.all([
-            dashboardTotals(req, business),
-            ...keys.map((key) => listQuery(db, key, { business })),
-          ]);
+    const perBusiness = await Promise.all(
+      BUSINESSES.map(async (business) => {
+        const [stats, ...lists] = await Promise.all([
+          dashboardTotals(req, business),
+          ...keys.map((key) => listQuery(db, key, { business })),
+        ]);
 
-          const failed = lists.find((l) => l.error);
-          if (failed) throw failed.error;
+        const failed = lists.find((l) => l.error);
+        if (failed) throw failed.error;
 
-          return {
-            business,
-            stats,
-            lists: Object.fromEntries(keys.map((k, i) => [k, lists[i].data])),
-          };
-        }),
-      ),
-    ]);
-
-    if (companies.error) throw companies.error;
+        return {
+          business,
+          stats,
+          lists: Object.fromEntries(keys.map((k, i) => [k, lists[i].data])),
+        };
+      }),
+    );
 
     const payload = {
-      companies: companies.data,
       stats: {
         "": perBusiness.map((b) => b.stats).reduce(addTotals),
         ...Object.fromEntries(perBusiness.map((b) => [b.business, b.stats])),

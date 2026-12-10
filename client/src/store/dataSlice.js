@@ -41,7 +41,7 @@ const blankList = () => ({
 
 // Data that belongs to ONE business. The selected business lives at the top
 // level of the state; the others wait in state.cache so switching is instant.
-const isScoped = (page) => page !== "Companies";
+const isScoped = () => true; // companies are per business too now
 
 const blankScoped = () => ({
   stats: null,
@@ -201,13 +201,11 @@ const dataSlice = createSlice({
       const next = payload || "";
       if (next === state.business) return;
 
-      const { Companies, ...scopedLists } = state.lists;
-
       state.cache[state.business] = {
         stats: state.stats,
         statsAt: state.statsAt,
         statsLoading: state.statsLoading,
-        lists: scopedLists,
+        lists: state.lists,
         filters: state.filters,
       };
 
@@ -218,7 +216,7 @@ const dataSlice = createSlice({
       state.stats = incoming.stats;
       state.statsAt = incoming.statsAt;
       state.statsLoading = incoming.statsLoading;
-      state.lists = { Companies, ...incoming.lists };
+      state.lists = incoming.lists;
       state.filters = incoming.filters;
       state.error = "";
     },
@@ -248,8 +246,6 @@ const dataSlice = createSlice({
           list.loading = false;
           list.fetchedAt = now;
         };
-
-        fill(state.lists.Companies, payload.companies);
 
         Object.entries(payload.stats).forEach(([business, stats]) => {
           const h = holder(state, undefined, business);
@@ -329,7 +325,10 @@ const dataSlice = createSlice({
         const { page, id, business } = action.meta.arg;
         const list = holder(state, page, business).lists[page];
         const gone = list.removed[id];
-        if (gone && !list.items.some((item) => String(item.id) === String(id))) {
+        if (
+          gone &&
+          !list.items.some((item) => String(item.id) === String(id))
+        ) {
           list.items.splice(gone.index, 0, gone.item);
         }
         delete list.removed[id];
