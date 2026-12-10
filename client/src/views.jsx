@@ -572,25 +572,38 @@ export function ledgerView(c) {
 // Payment dues (two tables: to receive / to pay)
 // =====================================================
 
-// Unpaid bills of one side, added up per company.
+// What is still due on one side, per company. The amount is the same balance
+// the Ledger statement shows: bills on the unloaded quantity, minus cutting
+// and rusum, minus payments and TDS. Bill count and oldest bill come from the
+// unpaid bills.
 function dueByCompany(c, receive) {
   const bills = receive ? c.sales : c.purchases;
   const allocation = receive ? c.alloc.sales : c.alloc.purchases;
-  const byCompany = {};
+  const unpaid = {};
+  const oldestBill = {};
 
   bills.forEach((bill) => {
-    const balance = allocation[bill.id]?.balance || 0;
-    if (balance <= 1) return;
-    const row = (byCompany[bill.company_id] ||= {
-      id: bill.company_id,
-      company: c.companyMap[bill.company_id] || "Unknown",
-      bills: 0,
-      oldest: day(bill.entry_date),
-      amount: 0,
-    });
+    const d = day(bill.entry_date);
+    if (!oldestBill[bill.company_id] || d < oldestBill[bill.company_id]) {
+      oldestBill[bill.company_id] = d;
+    }
+    if ((allocation[bill.id]?.balance || 0) <= 1) return;
+    const row = (unpaid[bill.company_id] ||= { bills: 0, oldest: d });
     row.bills += 1;
-    row.amount += balance;
-    if (day(bill.entry_date) < row.oldest) row.oldest = day(bill.entry_date);
+    if (d < row.oldest) row.oldest = d;
+  });
+
+  const byCompany = {};
+  Object.keys(oldestBill).forEach((id) => {
+    const balance = statementSection(c, receive, id, "", "").sums.balance;
+    if (balance <= 1) return;
+    byCompany[id] = {
+      id,
+      company: c.companyMap[id] || "Unknown",
+      bills: unpaid[id]?.bills || 0,
+      oldest: unpaid[id]?.oldest || oldestBill[id],
+      amount: balance,
+    };
   });
 
   return byCompany;
