@@ -209,10 +209,30 @@ function statementSection(c, selling, companyId, from, to) {
     .filter((b) => b.company_id === companyId && inRange(b.entry_date))
     .sort((a, b) => day(a.entry_date).localeCompare(day(b.entry_date)));
 
-  const rows = bills.map((b, i) => {
+  // One vehicle sold in parts (two or more sales with the same unload quantity):
+  // that unload quantity belongs to the whole vehicle, not to each part, so these
+  // sales are billed on their own quantity instead.
+  const shared = new Set();
+  if (selling) {
+    const groups = {};
+    c.sales
+      .filter((b) => b.company_id === companyId && num(b.unload_quantity) > 0)
+      .forEach((b) => {
+        const vehicle = String(b.vehicle_number || "")
+          .replace(/[\s-]/g, "")
+          .toUpperCase();
+        if (!vehicle) return;
+        (groups[`${vehicle}|${num(b.unload_quantity)}`] ||= []).push(b.id);
+      });
+    Object.values(groups).forEach((ids) => {
+      if (ids.length > 1) ids.forEach((id) => shared.add(id));
+    });
+  }
+
+  const lines = bills.map((b) => {
     const rate = num(b.rate);
     const quantity = num(b.quantity);
-    const unloaded = selling && num(b.unload_quantity) > 0;
+    const unloaded = selling && num(b.unload_quantity) > 0 && !shared.has(b.id);
     const billed = unloaded ? num(b.unload_quantity) : quantity;
     // sales are billed on the unloaded quantity once it is known
     const totals = unloaded
@@ -226,17 +246,69 @@ function statementSection(c, selling, companyId, from, to) {
     return {
       id: b.id,
       kind: selling ? "Sale" : "Purchase",
-      sno: i + 1,
       date: b.entry_date,
+      rawUnload: selling ? num(b.unload_quantity) : 0,
       vehicle: b.vehicle_number || "",
       quantity,
-      unload: selling ? num(b.unload_quantity) : null,
+      unload: selling && !shared.has(b.id) ? num(b.unload_quantity) : null,
       rate,
       totals,
       cuttingText: cuttingLabel(grams),
       cutting,
       rusum,
       total: totals - cutting - rusum,
+    };
+  });
+
+  // Same vehicle on the same day (loaded in two or more parts) = one row
+  const merged = [];
+  const byTrip = {};
+  lines.forEach((l) => {
+    const vehicle = String(l.vehicle || "")
+      .replace(/[\s-]/g, "")
+      .toUpperCase();
+    const key = vehicle ? `${vehicle}|${day(l.date)}` : "";
+    if (key && byTrip[key]) byTrip[key].push(l);
+    else {
+      const group = [l];
+      merged.push(group);
+      if (key) byTrip[key] = group;
+    }
+  });
+
+  const rows = merged.map((parts, i) => {
+    if (parts.length === 1) return { ...parts[0], sno: i + 1, parts: null };
+
+    const [first] = parts;
+    const raw = parts.map((p) => p.rawUnload).filter((v) => v > 0);
+    const sameRaw = raw.length > 1 && raw.every((v) => v === raw[0]);
+    const quantity = sum(parts, (p) => p.quantity);
+    const totals = sum(parts, (p) => p.totals);
+
+    return {
+      ...first,
+      sno: i + 1,
+      quantity,
+      unload: !selling
+        ? null
+        : sameRaw
+          ? raw[0]
+          : raw.length
+            ? sum(raw, (v) => v)
+            : null,
+      rate: quantity ? Math.round((totals / quantity) * 100) / 100 : first.rate,
+      totals,
+      cuttingText: [
+        ...new Set(parts.map((p) => p.cuttingText).filter(Boolean)),
+      ].join(", "),
+      cutting: sum(parts, (p) => p.cutting),
+      rusum: sum(parts, (p) => p.rusum),
+      total: sum(parts, (p) => p.total),
+      parts: parts.map((p) => ({
+        quantity: p.quantity,
+        rate: p.rate,
+        totals: p.totals,
+      })),
     };
   });
 
@@ -718,25 +790,64 @@ export function unloadView(c) {
   const [from, setFrom] = c.uFrom;
   const [to, setTo] = c.uTo;
 
+  // Same customer + vehicle + sale date (loaded in parts) = one row
+  const groups = {};
+  c.sales.forEach((s) => {
+    const vehicle = String(s.vehicle_number || "")
+      .replace(/[\s-]/g, "")
+      .toUpperCase();
+    const key = vehicle
+      ? `${s.company_id}|${vehicle}|${day(s.entry_date)}`
+      : `single|${s.id}`;
+    (groups[key] ||= []).push(s);
+  });
+
+  const merged = Object.values(groups).map((parts) => {
+    const [first] = parts;
+    const done = parts.filter((p) => num(p.unload_quantity) > 0);
+    const allDone = done.length === parts.length;
+    // the same unload quantity on every part is the whole vehicle's, count it once
+    const same =
+      done.length > 1 &&
+      done.every(
+        (p) => num(p.unload_quantity) === num(done[0].unload_quantity),
+      );
+    const unloaded = same
+      ? num(done[0].unload_quantity)
+      : sum(done, (p) => p.unload_quantity);
+    const quantity = sum(parts, (p) => p.quantity);
+    const dates = parts
+      .map((p) => day(p.unload_date))
+      .filter(Boolean)
+      .sort();
+
+    return {
+      ...first,
+      _parts: parts,
+      quantity,
+      unload_quantity: done.length ? unloaded : first.unload_quantity,
+      unload_date: dates.length ? dates[dates.length - 1] : first.unload_date,
+      rejected_quantity: sum(parts, (p) => p.rejected_quantity),
+      rejected_reason:
+        parts
+          .map((p) => p.rejected_reason)
+          .filter(Boolean)
+          .join("; ") || null,
+      company: c.companyMap[first.company_id] || "Unknown",
+      status: allDone ? "Unloaded" : "Pending",
+      shortage: allDone ? quantity - unloaded : null,
+    };
+  });
+
   const rows = c.sortRows(
-    c.sales
-      .map((s) => {
-        const done = num(s.unload_quantity) > 0;
-        return {
-          ...s,
-          company: c.companyMap[s.company_id] || "Unknown",
-          status: done ? "Unloaded" : "Pending",
-          shortage: done ? num(s.quantity) - num(s.unload_quantity) : null,
-        };
-      })
-      .filter(
-        (r) =>
-          (!company || r.company_id === company) &&
-          (!status || r.status === status) &&
-          (!from || day(r.entry_date) >= from) &&
-          (!to || day(r.entry_date) <= to) &&
-          c.matches(r.company, r.vehicle_number, r.voucher_no),
-      ),
+    merged.filter(
+      (r) =>
+        (!company || r.company_id === company) &&
+        (!status || r.status === status) &&
+        (!from || day(r.entry_date) >= from) &&
+        (!to || day(r.entry_date) <= to) &&
+        c.matches(r.company, r.vehicle_number, r.voucher_no),
+    ),
     (r) => r[c.uSort.key],
     c.uSort,
     c.byCreated,
@@ -749,7 +860,18 @@ export function unloadView(c) {
         companyLink(c, r.company_id, r.company),
       ),
       col("vehicle_number", "Vehicle"),
-      col("quantity", "Qty (qtl)", "qty"),
+      col("quantity", "Qty (qtl)", "qty", null, (r) =>
+        r._parts?.length > 1 ? (
+          <div className="stack-cell">
+            {r._parts.map((p) => (
+              <div key={p.id}>{qty(p.quantity)}</div>
+            ))}
+            <div className="stack-total">{qty(r.quantity)}</div>
+          </div>
+        ) : (
+          qty(r.quantity)
+        ),
+      ),
       col("unload_date", "Unload date", "date"),
       col("unload_quantity", "Unload qty", "qty"),
       col("shortage", "Shortage", "qty"),
@@ -1088,7 +1210,140 @@ export function tripsDetailView(c) {
   const [to, setTo] = c.vTo;
   const [payment, setPayment] = c.vPay;
   const k = tripColumns(c);
-  const t = c.tripsView.totals;
+
+  // A purchase sold in two or more parts is one row; the sale and payment
+  // columns show one line per sale (like Vehicle Tracking).
+  const merged = [];
+  const at = {};
+  c.tripsView.rows.forEach((r) => {
+    if (!(r.p && r.s)) {
+      merged.push(r);
+      return;
+    }
+    if (at[r.p.id] === undefined) {
+      at[r.p.id] = merged.length;
+      merged.push({ ...r, parts: [r] });
+    } else {
+      merged[at[r.p.id]].parts.push(r);
+    }
+  });
+
+  const rows = merged.map((r) => {
+    if (!r.parts || r.parts.length < 2) return r;
+    const ps = r.parts;
+    const states = ps.map((x) => x.payState);
+    const sold = sum(ps, (x) => x.s.gross_total);
+    return {
+      ...r,
+      key: `p-${r.p.id}`,
+      paid: sum(ps, (x) => x.paid),
+      payState: states.every((s) => s === "Paid")
+        ? "Paid"
+        : states.every((s) => s === "Pending")
+          ? "Pending"
+          : "Part",
+      // margin only when every sale of this purchase is on screen
+      margin:
+        ps.length === r.p._sales.length
+          ? sold - num(r.p.purchase_total) - r.rent
+          : null,
+    };
+  });
+
+  const t = {
+    ...c.tripsView.totals,
+    margin: sum(rows, (r) => r.margin || 0),
+  };
+
+  const lines = (r, line, total) =>
+    r.parts?.length > 1 ? (
+      <div className="stack-cell">
+        {r.parts.map((x) => (
+          <div key={x.key}>{line(x)}</div>
+        ))}
+        {total && <div className="stack-total">{total(r)}</div>}
+      </div>
+    ) : (
+      line(r)
+    );
+  const list = (r) => (r.parts?.length > 1 ? r.parts : [r]);
+  const latest = (r, get) =>
+    list(r).map(get).filter(Boolean).map(day).sort().pop() || null;
+
+  k.sdate = col(
+    "sdate",
+    "Sale date",
+    "date",
+    (r) => latest(r, (x) => x.s?.entry_date),
+    (r) => lines(r, (x) => (x.s ? showDate(x.s.entry_date) : "—")),
+  );
+  k.sco = col(
+    "sco",
+    "Customer",
+    null,
+    (r) =>
+      [
+        ...new Set(
+          list(r)
+            .map((x) => c.companyMap[x.s?.company_id])
+            .filter(Boolean),
+        ),
+      ].join(", "),
+    (r) => lines(r, (x) => (x.s ? companyLink(c, x.s.company_id) : "—")),
+  );
+  k.stotal = col(
+    "stotal",
+    "Sale",
+    "money",
+    (r) => sum(list(r), (x) => x.s?.gross_total),
+    (r) =>
+      lines(
+        r,
+        (x) => (x.s ? money(x.s.gross_total) : "—"),
+        (x) => money(sum(x.parts, (y) => y.s.gross_total)),
+      ),
+  );
+  k.udate = col(
+    "udate",
+    "Unload date",
+    "date",
+    (r) => latest(r, (x) => x.s?.unload_date),
+    (r) =>
+      lines(r, (x) => (x.s?.unload_date ? showDate(x.s.unload_date) : "—")),
+  );
+  k.uqty = col(
+    "uqty",
+    "Unload qty",
+    "qty",
+    (r) => sum(list(r), (x) => x.s?.unload_quantity),
+    (r) => lines(r, (x) => (x.s ? qty(x.s.unload_quantity) : "—")),
+  );
+  k.paydate = col(
+    "paydate",
+    "Payment date",
+    "date",
+    (r) => latest(r, (x) => x.payDate),
+    (r) => lines(r, (x) => (x.payDate ? showDate(x.payDate) : "—")),
+  );
+  k.days = col(
+    "days",
+    "Days",
+    "int",
+    (r) => Math.max(...list(r).map((x) => x.days ?? 0)),
+    (r) => lines(r, (x) => (x.s ? x.days : "—")),
+  );
+  k.paytotal = col(
+    "paytotal",
+    "Received",
+    "money",
+    (r) => (r.s ? r.paid : null),
+    (r) =>
+      lines(
+        r,
+        (x) => (x.s ? money(x.paid) : "—"),
+        (x) => money(sum(x.parts, (y) => y.paid)),
+      ),
+  );
 
   const payColumn = col(
     "paystate",
@@ -1118,7 +1373,7 @@ export function tripsDetailView(c) {
       c.canSeeFinance && k.margin,
       c.canSeeFinance && payColumn,
     ].filter(Boolean),
-    rows: c.tripsView.rows,
+    rows,
     rowKey: (r) => r.key,
     sort: c.vSort,
     onSort: c.sortV,

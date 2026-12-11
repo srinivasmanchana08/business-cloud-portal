@@ -1127,8 +1127,7 @@ export default function App() {
     (force = false) => {
       if (!session) return;
       dispatch(fetchStats({ api, force, business: biz }));
-      if (biz)
-        dispatch(fetchList({ api, page: "Companies", force, business: biz }));
+      if (biz) dispatch(fetchList({ api, page: "Companies", force, business: biz }));
 
       if (page === TRACK || page === TRIPS || page === RATES) {
         allowedLists(["Purchases", "Sales", "Payments", "Rents"]).forEach((p) =>
@@ -1498,9 +1497,7 @@ export default function App() {
         r.s ? r.sales.reduce((t, x) => t + Number(x.quantity || 0), 0) : null,
       srate: (r) => (r.s ? Number(r.s.rate || 0) : null),
       stotal: (r) =>
-        r.s
-          ? r.sales.reduce((t, x) => t + Number(x.gross_total || 0), 0)
-          : null,
+        r.s ? r.sales.reduce((t, x) => t + Number(x.gross_total || 0), 0) : null,
       days: (r) => (r.s ? (alloc.sales[r.s.id]?.days ?? null) : null),
       rent: (r) => (r.p ? r.rent : null),
       margin: (r) => r.margin,
@@ -1662,9 +1659,9 @@ export default function App() {
         let match = byVoucher[normVehicle(s.purchase_reference)];
         if (!match) {
           const candidates = vehicleCandidates(
-            byVehicle[normVehicle(s.vehicle_number)] || [],
-            s,
-          );
+          byVehicle[normVehicle(s.vehicle_number)] || [],
+          s,
+        );
           match = candidates.find((p) => !p._sales.length) || candidates[0];
         }
         if (match) match._sales.push(s);
@@ -2535,7 +2532,16 @@ export default function App() {
           today={today()}
           busy={busy}
           error={error}
-          onSave={(body) => save(body, unloadEdit.id, true)}
+          onSave={async (body) => {
+            // a row made of several parts: the same unload goes on every part
+            const parts = unloadEdit._parts?.length > 1 ? unloadEdit._parts : [unloadEdit];
+            for (const p of parts.slice(1)) {
+              await dispatch(
+                saveRecord({ api, page: dataPage, id: p.id, body, business: biz }),
+              );
+            }
+            save(body, parts[0].id, true);
+          }}
           onClose={() => setUnloadEdit(null)}
         />
       )}

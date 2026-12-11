@@ -63,65 +63,85 @@ export function Filters({ filters, onClear }) {
 
   return (
     <div className="filter-wrap">
-    {/* small screens: filters hide behind this button so the table gets the space */}
-    <button
-      type="button"
-      className="secondary filter-toggle"
-      onClick={() => setOpen((o) => !o)}
-      aria-expanded={open}
-    >
-      <SlidersHorizontal size={15} />
-      Filters
-      {count > 0 && <b className="filter-count">{count}</b>}
-    </button>
-    <div className={`filter-bar${open ? " open" : ""}`}>
-      {filters.map((f) => (
-        <label key={f.label} className={f.type === 'check' ? 'check-filter' : ''}>
-          {f.type === "check" ? (
-            <span title={f.label} style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={f.value}
-                onChange={(e) => f.set(e.target.checked)}
-                style={{ marginRight: '5px' }}
-              />
-              <AlertTriangle size={16} color={f.value ? "#d98a00" : "#8296aa"} />
-            </span>
-          ) : (
-            <>
-              {f.label}
-              {f.type === "select" ? (
-                <select value={f.value} onChange={(e) => f.set(e.target.value)}>
-                  {f.placeholder ? (
-                    <option value="" disabled hidden>
-                      {f.placeholder}
-                    </option>
-                  ) : (
-                    <option value="">All</option>
-                  )}
-                  {f.options.map(([value, text]) => (
-                    <option key={value} value={value}>
-                      {text}
-                    </option>
-                  ))}
-                </select>
-              ) : (
+      {/* small screens: filters hide behind this button so the table gets the space */}
+      <button
+        type="button"
+        className="secondary filter-toggle"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+      >
+        <SlidersHorizontal size={15} />
+        Filters
+        {count > 0 && <b className="filter-count">{count}</b>}
+      </button>
+      <div className={`filter-bar${open ? " open" : ""}`}>
+        {filters.map((f) => (
+          <label
+            key={f.label}
+            className={f.type === "check" ? "check-filter" : ""}
+          >
+            {f.type === "check" ? (
+              <span
+                title={f.label}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  cursor: "pointer",
+                }}
+              >
                 <input
-                  type="date"
-                  value={f.value}
-                  onChange={(e) => f.set(e.target.value)}
+                  type="checkbox"
+                  checked={f.value}
+                  onChange={(e) => f.set(e.target.checked)}
+                  style={{ marginRight: "5px" }}
                 />
-              )}
-            </>
-          )}
-        </label>
-      ))}
-      {active && (
-        <button type="button" className="secondary clear-filters" onClick={onClear}>
-          <X size={13} /> Clear
-        </button>
-      )}
-    </div>
+                <AlertTriangle
+                  size={16}
+                  color={f.value ? "#d98a00" : "#8296aa"}
+                />
+              </span>
+            ) : (
+              <>
+                {f.label}
+                {f.type === "select" ? (
+                  <select
+                    value={f.value}
+                    onChange={(e) => f.set(e.target.value)}
+                  >
+                    {f.placeholder ? (
+                      <option value="" disabled hidden>
+                        {f.placeholder}
+                      </option>
+                    ) : (
+                      <option value="">All</option>
+                    )}
+                    {f.options.map(([value, text]) => (
+                      <option key={value} value={value}>
+                        {text}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="date"
+                    value={f.value}
+                    onChange={(e) => f.set(e.target.value)}
+                  />
+                )}
+              </>
+            )}
+          </label>
+        ))}
+        {active && (
+          <button
+            type="button"
+            className="secondary clear-filters"
+            onClick={onClear}
+          >
+            <X size={13} /> Clear
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -139,7 +159,9 @@ function SortHead({ column, sort, onSort }) {
       <button
         type="button"
         className={`sort-btn ${active ? "active" : ""}`}
-        onClick={() => onSort(column.key, isNumber(column.kind) ? "desc" : "asc")}
+        onClick={() =>
+          onSort(column.key, isNumber(column.kind) ? "desc" : "asc")
+        }
       >
         {column.label}
         <Icon size={11} className={active ? "" : "sort-idle"} />
@@ -208,41 +230,41 @@ export function TablePanel({
       {view.statement ? (
         <Statement data={view.statement} />
       ) : (
-      <div className="table-wrap">
-        <table className="summary-table">
-          <thead>
-            <tr>
-              {columns.map((c) => (
-                <SortHead
-                  key={c.key}
-                  column={c}
-                  sort={view.sort}
-                  onSort={view.onSort}
-                />
-              ))}
-              {actions && <th>Actions</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={view.rowKey ? view.rowKey(row) : row.id}>
+        <div className="table-wrap">
+          <table className="summary-table">
+            <thead>
+              <tr>
                 {columns.map((c) => (
-                  <td key={c.key} className={isNumber(c.kind) ? "num" : ""}>
-                    {c.render
-                      ? c.render(row)
-                      : formatValue(c.value(row), c.kind)}
-                  </td>
+                  <SortHead
+                    key={c.key}
+                    column={c}
+                    sort={view.sort}
+                    onSort={view.onSort}
+                  />
                 ))}
-                {actions && <td>{actions(row)}</td>}
+                {actions && <th>Actions</th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={view.rowKey ? view.rowKey(row) : row.id}>
+                  {columns.map((c) => (
+                    <td key={c.key} className={isNumber(c.kind) ? "num" : ""}>
+                      {c.render
+                        ? c.render(row)
+                        : formatValue(c.value(row), c.kind)}
+                    </td>
+                  ))}
+                  {actions && <td>{actions(row)}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
 
-        {!rows.length && !loading && (
-          <p className="muted pad">No records found.</p>
-        )}
-      </div>
+          {!rows.length && !loading && (
+            <p className="muted pad">No records found.</p>
+          )}
+        </div>
       )}
 
       {totals.length > 0 && !(view.statement?.blocks.length === 1) && (
@@ -327,12 +349,7 @@ const FIELDS = {
     ["unload_date", "Unload date", "date"],
     ["unload_quantity", "Unload quantity (qtl)", "number"],
     ["rejected_quantity", "Rejected quantity (qtl)", "number"],
-    [
-      "rejected_reason",
-      "Rejected reason / resold to",
-      "text",
-      { wide: true },
-    ],
+    ["rejected_reason", "Rejected reason / resold to", "text", { wide: true }],
     ["payment_due_date", "Payment due date", "date"],
     ["notes", "Notes", "text", { wide: true }],
   ],
@@ -461,38 +478,38 @@ export function RecordModal({
               ) : null;
             }
             return (
-            <label key={name} className={extra.wide ? "wide" : ""}>
-              {label}
-              {type === "select" || type === "company" ? (
-                <select
-                  value={form[name]}
-                  required={extra.required}
-                  onChange={(e) => change(name, e.target.value)}
-                >
-                  {type === "company" && <option value="">Select…</option>}
-                  {type === "company"
-                    ? choices.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))
-                    : extra.options.map((o) => (
-                        <option key={o} value={o}>
-                          {o}
-                        </option>
-                      ))}
-                </select>
-              ) : (
-                <input
-                  type={type}
-                  value={form[name]}
-                  required={extra.required}
-                  step={type === "number" ? "any" : undefined}
-                  min={type === "number" ? (extra.min ?? 0) : undefined}
-                  onChange={(e) => change(name, e.target.value)}
-                />
-              )}
-            </label>
+              <label key={name} className={extra.wide ? "wide" : ""}>
+                {label}
+                {type === "select" || type === "company" ? (
+                  <select
+                    value={form[name]}
+                    required={extra.required}
+                    onChange={(e) => change(name, e.target.value)}
+                  >
+                    {type === "company" && <option value="">Select…</option>}
+                    {type === "company"
+                      ? choices.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))
+                      : extra.options.map((o) => (
+                          <option key={o} value={o}>
+                            {o}
+                          </option>
+                        ))}
+                  </select>
+                ) : (
+                  <input
+                    type={type}
+                    value={form[name]}
+                    required={extra.required}
+                    step={type === "number" ? "any" : undefined}
+                    min={type === "number" ? (extra.min ?? 0) : undefined}
+                    onChange={(e) => change(name, e.target.value)}
+                  />
+                )}
+              </label>
             );
           })}
           {rejectedOn && (
@@ -624,7 +641,13 @@ export function UnloadModal({ sale, today, busy, error, onSave, onClose }) {
   );
 }
 
-export function DuplicatesModal({ groups, describe, canDelete, onDelete, onClose }) {
+export function DuplicatesModal({
+  groups,
+  describe,
+  canDelete,
+  onDelete,
+  onClose,
+}) {
   return (
     <Modal title="Possible duplicates" onClose={onClose}>
       {!groups.length && <p className="muted pad">No duplicates found.</p>}
@@ -730,6 +753,7 @@ function StatementBlock({ data }) {
 
           <div className="stmt-body">
             <div className="stmt-bills">
+              {/* bills and payments share one table, so both Total rows sit on the same line */}
               <table className="summary-table stmt-table">
                 <thead>
                   <tr>
@@ -744,26 +768,101 @@ function StatementBlock({ data }) {
                     <th className="num">Cutting amount</th>
                     <th className="num">Rusum</th>
                     <th className="num">Total</th>
+                    <th className="stmt-gap" />
+                    <th colSpan={2}>Payments</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {sec.rows.map((r) => (
-                    <tr key={r.id}>
-                      <td>{r.sno}</td>
-                      <td>{showDate(r.date)}</td>
-                      <td>{r.vehicle || "—"}</td>
-                      <td className="num">{qty(r.quantity)}</td>
-                      <td className="num">
-                        {r.unload === null ? "—" : qty(r.unload)}
-                      </td>
-                      <td className="num">{money(r.rate)}</td>
-                      <td className="num">{money(r.totals)}</td>
-                      <td>{r.cuttingText}</td>
-                      <td className="num">{dash(r.cutting, money)}</td>
-                      <td className="num">{dash(r.rusum, money)}</td>
-                      <td className="num">{money(r.total)}</td>
-                    </tr>
-                  ))}
+                  {Array.from({
+                    length: Math.max(
+                      sec.rows.length,
+                      sec.payments.length + (sec.tds > 0 ? 1 : 0),
+                    ),
+                  }).map((_, i) => {
+                    const r = sec.rows[i];
+                    const pay =
+                      i < sec.payments.length
+                        ? {
+                            label: showDate(sec.payments[i].date),
+                            amount: sec.payments[i].amount,
+                          }
+                        : i === sec.payments.length && sec.tds > 0
+                          ? { label: "TDS", amount: sec.tds, tds: true }
+                          : null;
+
+                    return (
+                      <tr key={r ? r.id : `extra-${i}`}>
+                        {r ? (
+                          <>
+                            <td>{r.sno}</td>
+                            <td>{showDate(r.date)}</td>
+                            <td>{r.vehicle || "—"}</td>
+                            <td className="num">
+                              {r.parts ? (
+                                <div className="stack-cell">
+                                  {r.parts.map((p, n) => (
+                                    <div key={n}>{qty(p.quantity)}</div>
+                                  ))}
+                                  <div className="stack-total">
+                                    {qty(r.quantity)}
+                                  </div>
+                                </div>
+                              ) : (
+                                qty(r.quantity)
+                              )}
+                            </td>
+                            <td className="num">
+                              {r.unload === null ? "—" : qty(r.unload)}
+                            </td>
+                            <td className="num">
+                              {r.parts ? (
+                                <div className="stack-cell">
+                                  {r.parts.map((p, n) => (
+                                    <div key={n}>{money(p.rate)}</div>
+                                  ))}
+                                </div>
+                              ) : (
+                                money(r.rate)
+                              )}
+                            </td>
+                            <td className="num">
+                              {r.parts ? (
+                                <div className="stack-cell">
+                                  {r.parts.map((p, n) => (
+                                    <div key={n}>{money(p.totals)}</div>
+                                  ))}
+                                  <div className="stack-total">
+                                    {money(r.totals)}
+                                  </div>
+                                </div>
+                              ) : (
+                                money(r.totals)
+                              )}
+                            </td>
+                            <td>{r.cuttingText}</td>
+                            <td className="num">{dash(r.cutting, money)}</td>
+                            <td className="num">{dash(r.rusum, money)}</td>
+                            <td className="num">{money(r.total)}</td>
+                          </>
+                        ) : (
+                          <td colSpan={11} />
+                        )}
+                        <td className="stmt-gap" />
+                        {pay ? (
+                          <>
+                            <td className={pay.tds ? "stmt-tds" : ""}>
+                              {pay.label}
+                            </td>
+                            <td className={`num ${pay.tds ? "stmt-tds" : ""}`}>
+                              {money(pay.amount)}
+                            </td>
+                          </>
+                        ) : (
+                          <td colSpan={2} />
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
                 <tfoot>
                   <tr>
@@ -778,43 +877,11 @@ function StatementBlock({ data }) {
                     <td className="num">{money(sec.sums.cutting)}</td>
                     <td className="num">{money(sec.sums.rusum)}</td>
                     <td className="num">{money(sec.sums.total)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-
-            <div className="stmt-pay">
-              <table className="summary-table stmt-table">
-                <thead>
-                  <tr>
-                    <th colSpan={2}>Payments</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sec.payments.map((p) => (
-                    <tr key={p.id}>
-                      <td>{showDate(p.date)}</td>
-                      <td className="num">{money(p.amount)}</td>
-                    </tr>
-                  ))}
-                  {sec.tds > 0 && (
-                    <tr className="stmt-tds">
-                      <td>TDS</td>
-                      <td className="num">{money(sec.tds)}</td>
-                    </tr>
-                  )}
-                  {!sec.payments.length && !sec.tds && (
-                    <tr>
-                      <td colSpan={2} className="muted">
-                        No payments
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <td>Total</td>
-                    <td className="num">{money(sec.sums.paid)}</td>
+                    <td className="stmt-gap" />
+                    <td className="stmt-paytotal">Total</td>
+                    <td className="num stmt-paytotal">
+                      {money(sec.sums.paid)}
+                    </td>
                   </tr>
                 </tfoot>
               </table>

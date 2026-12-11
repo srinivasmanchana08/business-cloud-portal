@@ -2086,3 +2086,86 @@ button:disabled {
   flex-direction: column;
   gap: 14px;
 }
+
+/* statement: bills and payments in one table */
+.stmt-table .stmt-gap {
+  width: 14px;
+  min-width: 14px;
+  padding: 0;
+  background: #fff;
+  border: 0;
+}
+
+.stmt-table tfoot td.stmt-gap {
+  background: #fff;
+}
+
+.stmt-table tfoot td.stmt-paytotal {
+  background: var(--sky-tint, #eef6fb);
+  font-weight: 700;
+}
+
+/* ---------- Statement: sticky headings, own scroll bar, panel fits the data ---------- */
+.statement {
+  overflow: auto;
+  /* scroll bar for the data */
+}
+
+.stmt-card {
+  overflow: visible;
+  /* keeps the sticky headings working */
+}
+
+.stmt-bills {
+  overflow: visible;
+}
+
+.stmt-card h4 {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 44px;
+  border-radius: 13px 13px 0 0;
+}
+
+.stmt-table thead th {
+  position: sticky;
+  top: 44px;
+  /* right under the blue company bar */
+  z-index: 3;
+  background: #edf4fa;
+}
+
+.stmt-table thead th.stmt-gap {
+  background: #fff;
+}
+
+/* ---------- Fixed frame: top bar, tabs and page heading never move ---------- */
+.main {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.main>.topbar,
+.main>.subtabs {
+  position: relative;
+  /* no longer needed to stick: the page itself does not scroll */
+  top: auto;
+  flex: none;
+}
+
+.main>.content {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* only the content area scrolls */
+}
